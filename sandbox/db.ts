@@ -175,5 +175,13 @@ export function openDb(databases: Databases): Database {
     "DROP TABLE roots",
     "DROP TABLE setup_state",
     "DROP TABLE users",
+
+    // ---- The app in English ----
+    // Priorities and the topic field get English names. The default columns too, as long
+    // as they still have the names they were created with.
+    "UPDATE cards SET prio = CASE prio WHEN 'alta' THEN 'high' WHEN 'media' THEN 'medium' WHEN 'baixa' THEN 'low' ELSE prio END",
+    "ALTER TABLE cards RENAME COLUMN tema TO topic",
+    `UPDATE columns SET name = CASE name WHEN 'A fazer' THEN 'To do' WHEN 'Em andamento' THEN 'In progress' WHEN 'Em revisão' THEN 'In review' ELSE 'Done' END
+      WHERE (id, name) IN (VALUES ('todo', 'A fazer'), ('doing', 'Em andamento'), ('review', 'Em revisão'), ('done', 'Concluído'))`,
   ]);
 }

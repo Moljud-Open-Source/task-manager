@@ -5,12 +5,10 @@ import type { Secrets } from "../deps/secrets.ts";
 export type Ctx = { db: Database; secrets: Secrets; http: Http };
 export type Fields = Record<string, string>;
 
-export const APP_NAME = "Moljud Control";
-
-const STRICT_CSP = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-// The board also loads the brand fonts. The notice pages do not.
-const FONTS_CSP =
-  "default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+// Pages load scripts and styles from this site only. The fonts of the theme
+// (sandbox/public/label/theme.css) come from Google Fonts.
+const CSP =
+  "default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
 export function json(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
@@ -25,7 +23,7 @@ export function fail(status: number, code: string, message: string, fields?: Fie
   return json({ error: fields ? { code, message, fields } : { code, message } }, status);
 }
 
-export function page(html: string, fonts = false, status = 200): Response {
+export function page(html: string, status = 200): Response {
   return new Response(html, {
     status,
     headers: {
@@ -36,7 +34,7 @@ export function page(html: string, fonts = false, status = 200): Response {
       "X-Frame-Options": "DENY",
       "X-Content-Type-Options": "nosniff",
       "Strict-Transport-Security": "max-age=31536000",
-      "Content-Security-Policy": fonts ? FONTS_CSP : STRICT_CSP,
+      "Content-Security-Policy": CSP,
     },
   });
 }
@@ -52,16 +50,8 @@ export function escape(value: unknown): string {
   return String(value).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
-/** Both values come from the requester: treat them as untrusted text. */
-export function client(request: Request): { ip: string; userAgent: string } {
-  return {
-    ip: (request.headers.get("CF-Connecting-IP") ?? "").slice(0, 64),
-    userAgent: (request.headers.get("User-Agent") ?? "").slice(0, 512),
-  };
-}
-
 /**
- * Optional setting: the address people open this app at, such as `https://tasks.suaempresa.com`.
+ * Optional setting: the address people open this app at, such as `https://tasks.example.com`.
  * It is for an installation reached through a domain that only forwards to it: the server
  * then sees its own address (say, `workers.dev`), not the one in the browser.
  */

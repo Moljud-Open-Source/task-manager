@@ -4,6 +4,7 @@ import { ChancelaError, chancelaUrl, configProblems, resolveSession, type Refusa
 import type { Ctx } from "./http.ts";
 import { cookie, escape, ownOrigin, page, redirect } from "./http.ts";
 import { randomToken, safeEqual } from "./ids.ts";
+import { label } from "./label.ts";
 
 // Pages are answered by routes, not served from public/, because only a route can send
 // the security headers. They hold no inline script: scripts and styles are files in
@@ -12,27 +13,23 @@ import { randomToken, safeEqual } from "./ids.ts";
 // There is no sign-in page here. `/` asks Chancela who the browser is and either shows
 // the board or sends the person to sign in there (see docs/signin.md in Chancela).
 
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Nunito:wght@800&display=swap">`;
+/** The logo, in a light and a dark version: the stylesheet shows the one that matches the theme. */
+const LOGO = `<img class="logo on-light" src="${escape(label.logo)}" alt="${escape(label.logoAlt)}">
+<img class="logo on-dark" src="${escape(label.logoDark)}" alt="${escape(label.logoAlt)}">`;
+const BRAND = `<div class="brand">${LOGO}<span class="prod">${escape(label.name)}</span></div>`;
 
-const LOGO = `<svg class="logo" viewBox="0 0 132 34" role="img" aria-label="Moljud">
-<circle cx="17" cy="17" r="13.5" fill="none" stroke="#FD7247" stroke-width="2.6"/>
-<path d="M10 13.2h13.2M19.6 9.6l3.8 3.6-3.8 3.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M24 20.8H10.8M14.4 17.2l-3.8 3.6 3.8 3.6" fill="none" stroke="#FD7247" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="38" y="25" fill="currentColor" font-family="Nunito,'Arial Rounded MT Bold',system-ui,sans-serif" font-weight="800" font-size="24" letter-spacing="-.2">moljud</text>
-</svg>`;
-
-function document(title: string, script: string | null, body: string, fonts: boolean): string {
+function document(title: string, script: string | null, body: string): string {
   return `<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>${title}</title>
-${fonts ? FONTS : ""}
+<meta name="application-name" content="${escape(label.name)}">
+<title>${escape(title)}</title>
+<link rel="icon" href="${escape(label.favicon)}" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/label/theme.css">
 ${script ? `<script type="module" src="/assets/${script}"></script>` : ""}
 </head>
 ${body}
@@ -41,13 +38,13 @@ ${body}
 
 /** A centered card with the logo and a message: no script, no data from the database. `html` is trusted markup. */
 function notice(title: string, html: string, status = 200, wide = false): Response {
-  return page(document(`${title} · Moljud Control`, null, `<body class="center">
+  return page(document(`${title} · ${label.name}`, null, `<body class="center">
 <main class="sheet${wide ? " guide" : ""}">
-  <div class="brand">${LOGO}<span class="prod">Control</span></div>
+  ${BRAND}
   <h1>${escape(title)}</h1>
   ${html}
 </main>
-</body>`, false), false, status);
+</body>`), status);
 }
 
 /**
@@ -58,102 +55,102 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
   const missing = configProblems(ctx);
   // What to do about each refusal. The sentence before it (REFUSALS) says what was refused.
   const fix: Record<Refusal, string> = {
-    CREDENTIAL: `No Chancela, abra o app, gere uma credencial nova e salve-a em <code>CHANCELA_API_KEY</code> (passos 2 e 4). Confira também se <code>CHANCELA_URL</code> aponta para o Chancela certo.`,
-    SITE: `O endereço recusado foi <code>${escape(origin)}</code>. No Chancela, abra o app e escreva esse endereço em <b>Sites deste app</b> (passo 2). Se esse não é o endereço que as pessoas abrem no navegador, cadastre o endereço certo em <code>PUBLIC_ORIGIN</code> (passo 4).`,
-    NO_SITE: `No Chancela, abra o app e escreva <code>${escape(origin)}</code> em <b>Sites deste app</b> (passo 2). O resto da configuração está certo.`,
+    CREDENTIAL: `In Chancela, open the app, create a new credential and save it in <code>CHANCELA_API_KEY</code> (steps 2 and 4). Also check that <code>CHANCELA_URL</code> points to the right Chancela.`,
+    SITE: `The refused address was <code>${escape(origin)}</code>. In Chancela, open the app and add that address to <b>Sites of this app</b> (step 2). If that is not the address people open in the browser, save the right one in <code>PUBLIC_ORIGIN</code> (step 4).`,
+    NO_SITE: `In Chancela, open the app and add <code>${escape(origin)}</code> to <b>Sites of this app</b> (step 2). The rest of the setup is right.`,
   };
   const why = missing.length > 0
-    ? `<p class="note">Falta configurar: ${missing.map((name) => `<code>${escape(name)}</code>`).join(" e ")}.</p>`
+    ? `<p class="note">Not set up yet: ${missing.map((name) => `<code>${escape(name)}</code>`).join(" and ")}.</p>`
     : refusal
-      ? `<p class="note"><b>Motivo:</b> ${escape(REFUSALS[refusal])}</p>\n<p class="note">${fix[refusal]}</p>`
+      ? `<p class="note"><b>Reason:</b> ${escape(REFUSALS[refusal])}</p>\n<p class="note">${fix[refusal]}</p>`
       : "";
-  return notice("Configurar o login pelo Chancela", `${why}
-<p class="note">Os usuários deste sistema vêm do Chancela. Quem administra o Chancela faz os passos 1 a 3; quem publica este sistema faz o passo 4.</p>
+  return notice("Set up sign-in with Chancela", `${why}
+<p class="note">The users of this app come from Chancela. Whoever administers Chancela does steps 1 to 3; whoever publishes this app does step 4.</p>
 <ol class="steps">
-<li><b>No Chancela, em Schema → Import JSON</b>, importe o schema dos usuários internos da Moljud: ele traz a chave <code>role</code> (<code>administrador</code>, <code>funcionario</code> ou <code>visitante</code>) e as permissões deste sistema, <code>tasks.readAll</code>, <code>tasks.editAll</code> e <code>tasks.complete</code>. (Só na primeira vez.)</li>
-<li><b>Em Apps → Criar app</b>, dê o nome “Moljud Control” e copie a credencial <code>chk_…</code>, que aparece uma única vez. Depois, no app:
+<li><b>In Chancela, under Schema</b>, add the prop <code>role</code>, with the values <code>administrator</code>, <code>employee</code> and <code>visitor</code>, and this app's permissions, <code>tasks.readAll</code>, <code>tasks.editAll</code> and <code>tasks.complete</code> (yes/no). (Only the first time.)</li>
+<li><b>Under Apps → Create app</b>, name it “${escape(label.name)}” and copy the credential <code>chk_…</code>, which is shown only once. Then, in the app:
   <ul>
-  <li>marque <b>Ler</b> em <code>role</code>, <code>tasks.readAll</code>, <code>tasks.editAll</code> e <code>tasks.complete</code>, e só nelas (não marque Escrever);</li>
-  <li>em Poderes extras, marque <b>Listar usuários</b>;</li>
-  <li>em Sites deste app, escreva <code>${escape(origin)}</code>;</li>
-  <li>marque <b>Permitir tokens de API pessoais</b>, se alguém for usar o modo API.</li>
+  <li>tick <b>Read</b> on <code>role</code>, <code>tasks.readAll</code>, <code>tasks.editAll</code> and <code>tasks.complete</code>, and only on them (do not tick Write);</li>
+  <li>under Extra powers, tick <b>List users</b>;</li>
+  <li>under Sites of this app, add <code>${escape(origin)}</code>;</li>
+  <li>tick <b>Allow personal API tokens for this app</b>, if anyone will use API mode.</li>
   </ul></li>
-<li><b>Em Usuários</b>, defina o <code>role</code> de cada pessoa. <code>administrador</code> faz tudo. <code>funcionario</code> e <code>visitante</code> só fazem o que as permissões marcadas dão: <code>tasks.readAll</code> vê o quadro; <code>tasks.complete</code> também conclui tarefas e pode ser responsável por uma; <code>tasks.editAll</code> também cria, edita, move, conclui, comenta, arquiva e duplica. Sem nenhuma delas, ou sem um <code>role</code> válido, a pessoa não entra.</li>
-<li><b>No painel da Cloudflare deste sistema</b> (Workers &amp; Pages → o Worker → Settings → Variables and Secrets → Add, tipo Secret), crie:
+<li><b>Under Users</b>, set each person's <code>role</code>. <code>administrator</code> does everything. <code>employee</code> and <code>visitor</code> only do what the ticked permissions give: <code>tasks.readAll</code> sees the board; <code>tasks.complete</code> also completes tasks and can be put in charge of one; <code>tasks.editAll</code> also creates, edits, moves, completes, comments, archives and duplicates. Without any of them, or without a valid <code>role</code>, the person does not get in.</li>
+<li><b>In this app's Cloudflare dashboard</b> (Workers &amp; Pages → the Worker → Settings → Variables and Secrets → Add, type Secret), create:
   <ul>
-  <li><code>CHANCELA_URL</code>: o endereço do Chancela, como <code>https://chancela.suaempresa.com</code>;</li>
-  <li><code>CHANCELA_API_KEY</code>: a credencial <code>chk_…</code> do passo 2;</li>
-  <li><code>PUBLIC_ORIGIN</code> (opcional): o endereço que as pessoas abrem no navegador, como <code>https://tasks.suaempresa.com</code>, só o site, sem nada depois. É preciso apenas quando esse endereço só encaminha para o Worker e o endereço mostrado no passo 2 sai diferente (por exemplo, <code>…workers.dev</code>).</li>
+  <li><code>CHANCELA_URL</code>: the address of Chancela, such as <code>https://chancela.example.com</code>;</li>
+  <li><code>CHANCELA_API_KEY</code>: the credential <code>chk_…</code> from step 2;</li>
+  <li><code>PUBLIC_ORIGIN</code> (optional): the address people open in the browser, such as <code>https://tasks.example.com</code>, only the site, nothing after it. Needed only when that address just forwards to the Worker and the address shown in step 2 comes out different (for example, <code>…workers.dev</code>).</li>
   </ul></li>
 </ol>
-<p class="note">Depois de salvar, recarregue esta página.</p>
-<p><a class="btn primary" href="/">Tentar de novo</a></p>`, 503, true);
+<p class="note">After saving, reload this page.</p>
+<p><a class="btn primary" href="/">Try again</a></p>`, 503, true);
 }
 
-const BOARD = document("MOLJUD CONTROL", "app.js", `<body>
+const BOARD = document(label.name, "app.js", `<body>
 <header class="top">
-  <div class="brand">${LOGO}<span class="prod">Control</span></div>
+  ${BRAND}
   <div class="top-right">
-    <span id="status" class="status" data-s="loading" aria-live="polite"><i class="dot"></i><span id="status-text">Conectando…</span></span>
+    <span id="status" class="status" data-s="loading" aria-live="polite"><i class="dot"></i><span id="status-text">Connecting…</span></span>
     <span class="who" id="me"></span>
-    <button class="icon-btn" id="theme" type="button" aria-label="Alternar tema claro/escuro" title="Tema"></button>
-    <a class="btn sm" id="export-all" href="/api/export" download title="Baixa um arquivo JSON com todas as tarefas do quadro, inclusive as arquivadas">Exportar</a>
-    <button class="btn sm" id="import-all" type="button" title="Adiciona ao quadro todas as tarefas de um arquivo JSON exportado" hidden>Importar</button>
-    <button class="btn ghost sm" id="logout" type="button">Sair</button>
-    <button class="btn primary" id="new-card" type="button" title="Atalho: N">+ Nova tarefa</button>
+    <button class="icon-btn" id="theme" type="button" aria-label="Switch between light and dark theme" title="Theme"></button>
+    <a class="btn sm" id="export-all" href="/api/export" download title="Downloads a JSON file with every task on the board, archived ones included">Export</a>
+    <button class="btn sm" id="import-all" type="button" title="Adds every task of an exported JSON file to the board" hidden>Import</button>
+    <button class="btn ghost sm" id="logout" type="button">Sign out</button>
+    <button class="btn primary" id="new-card" type="button" title="Shortcut: N">+ New task</button>
   </div>
 </header>
-<nav class="nav" aria-label="Visões">
+<nav class="nav" aria-label="Views">
   <div class="tabs" role="tablist">
-    <button class="tab" role="tab" type="button" data-view="quadro" aria-selected="true">Quadro</button>
-    <button class="tab" role="tab" type="button" data-view="lista" aria-selected="false">Lista</button>
-    <button class="tab" role="tab" type="button" data-view="painel" aria-selected="false">Painel</button>
-    <button class="tab" role="tab" type="button" data-view="usuarios" aria-selected="false" hidden>Usuários</button>
+    <button class="tab" role="tab" type="button" data-view="board" aria-selected="true">Board</button>
+    <button class="tab" role="tab" type="button" data-view="list" aria-selected="false">List</button>
+    <button class="tab" role="tab" type="button" data-view="dashboard" aria-selected="false">Dashboard</button>
+    <button class="tab" role="tab" type="button" data-view="users" aria-selected="false" hidden>Users</button>
     <button class="tab" role="tab" type="button" data-view="api" aria-selected="false">API</button>
   </div>
 </nav>
 <div class="banner" id="banner" hidden></div>
 <div id="board-tools">
-<section class="tools" aria-label="Filtros">
-  <input id="search" class="search" type="search" placeholder="Buscar tarefas  ( / )" aria-label="Buscar tarefas" autocomplete="off">
-  <div class="chips" id="chips" aria-label="Prioridade">
-    <button class="chip" type="button" data-prio="all" aria-pressed="true">Todas</button>
-    <button class="chip" type="button" data-prio="alta" aria-pressed="false">Alta</button>
-    <button class="chip" type="button" data-prio="media" aria-pressed="false">Média</button>
-    <button class="chip" type="button" data-prio="baixa" aria-pressed="false">Baixa</button>
+<section class="tools" aria-label="Filters">
+  <input id="search" class="search" type="search" placeholder="Search tasks  ( / )" aria-label="Search tasks" autocomplete="off">
+  <div class="chips" id="chips" aria-label="Priority">
+    <button class="chip" type="button" data-prio="all" aria-pressed="true">All</button>
+    <button class="chip" type="button" data-prio="high" aria-pressed="false">High</button>
+    <button class="chip" type="button" data-prio="medium" aria-pressed="false">Medium</button>
+    <button class="chip" type="button" data-prio="low" aria-pressed="false">Low</button>
   </div>
   <span class="sep" aria-hidden="true"></span>
-  <div class="chips" id="due-chips" aria-label="Prazo">
-    <button class="chip" type="button" data-due="late" aria-pressed="false">Atrasadas</button>
-    <button class="chip" type="button" data-due="today" aria-pressed="false">Vence hoje</button>
-    <button class="chip" type="button" data-due="week" aria-pressed="false">Próx. 7 dias</button>
+  <div class="chips" id="due-chips" aria-label="Due date">
+    <button class="chip" type="button" data-due="late" aria-pressed="false">Overdue</button>
+    <button class="chip" type="button" data-due="today" aria-pressed="false">Due today</button>
+    <button class="chip" type="button" data-due="week" aria-pressed="false">Next 7 days</button>
   </div>
-  <select id="owner-filter" class="sel" aria-label="Filtrar por responsável"></select>
-  <select id="tema-filter" class="sel" aria-label="Filtrar por tema"></select>
-  <select id="tag-filter" class="sel" aria-label="Filtrar por etiqueta"></select>
-  <select id="sort-by" class="sel" aria-label="Ordenar tarefas no quadro">
-    <option value="manual">Ordem manual</option>
-    <option value="due">Ordenar por prazo</option>
-    <option value="prio">Ordenar por prioridade</option>
+  <select id="owner-filter" class="sel" aria-label="Filter by person in charge"></select>
+  <select id="topic-filter" class="sel" aria-label="Filter by topic"></select>
+  <select id="tag-filter" class="sel" aria-label="Filter by tag"></select>
+  <select id="sort-by" class="sel" aria-label="Sort the tasks on the board">
+    <option value="manual">Manual order</option>
+    <option value="due">Sort by due date</option>
+    <option value="prio">Sort by priority</option>
   </select>
-  <button class="btn ghost sm" id="clear-filters" type="button" hidden>Limpar filtros</button>
+  <button class="btn ghost sm" id="clear-filters" type="button" hidden>Clear filters</button>
 </section>
 <div class="summary">
   <div class="summary-line" id="stats"></div>
   <div class="bar" aria-hidden="true"><i id="bar"></i></div>
 </div>
 </div>
-<main id="view-quadro" class="board" aria-label="Quadro de tarefas"></main>
-<main id="view-lista" hidden></main>
-<main id="view-painel" hidden></main>
-<main id="view-usuarios" hidden></main>
+<main id="view-board" class="board" aria-label="Task board"></main>
+<main id="view-list" hidden></main>
+<main id="view-dashboard" hidden></main>
+<main id="view-users" hidden></main>
 <main id="view-api" hidden></main>
 <div id="modals"></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-<noscript><p class="muted">Esta página precisa de JavaScript.</p></noscript>
-</body>`, true);
+<noscript><p class="muted">This page needs JavaScript.</p></noscript>
+</body>`);
 
-const STATE_COOKIE = "mc_login";
+const STATE_COOKIE = "tm_login";
 const STATE_PARAM = "s";
 
 export function pageRoutes(server: Server, ctx: Ctx): void {
@@ -191,8 +188,8 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
     } catch (error) {
       if (!(error instanceof ChancelaError)) throw error;
       if (error.trouble !== "UNAVAILABLE") return setupGuide(ctx, origin, error.refusal);
-      return notice("Chancela fora do ar", `<p class="note">O login deste sistema é feito pelo Chancela, que não respondeu agora. Tente de novo em instantes.</p>
-<p><a class="btn primary" href="/">Tentar de novo</a></p>`, 503);
+      return notice("Chancela is down", `<p class="note">Sign-in to this app goes through Chancela, which did not answer just now. Try again in a moment.</p>
+<p><a class="btn primary" href="/">Try again</a></p>`, 503);
     }
 
     if (!session.who) {
@@ -202,23 +199,23 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
     if (url.search) return redirect("/");
     if (!session.who.role || !session.who.can) {
       const why = !session.who.role
-        ? `<p class="note"><b>Motivo:</b> o Chancela não informou a este sistema um valor válido da prop <code>role</code> para o seu usuário. Os valores aceitos são <code>administrador</code>, <code>funcionario</code> e <code>visitante</code>.</p>
-<p class="note">Peça a um administrador do Chancela para conferir duas coisas: que o seu usuário tem a prop <code>role</code> com um desses valores, e que o app deste sistema tem <b>Ler</b> marcado na prop <code>role</code> (sem isso o Chancela não a mostra a este sistema).</p>`
-        : `<p class="note"><b>Motivo:</b> o seu usuário é <code>${escape(session.who.role)}</code> e não tem nenhuma permissão deste sistema: <code>tasks.readAll</code>, <code>tasks.complete</code> ou <code>tasks.editAll</code>.</p>
-<p class="note">Peça a um administrador do Chancela para marcar a permissão de que você precisa no seu usuário, e para conferir que o app deste sistema tem <b>Ler</b> marcado nessas permissões (sem isso o Chancela não as mostra a este sistema).</p>`;
-      return notice("Sem acesso", `<p class="note">Você entrou como <b>${escape(session.who.email)}</b>, mas esse usuário não tem acesso ao Moljud Control.</p>
+        ? `<p class="note"><b>Reason:</b> Chancela did not give this app a valid value of the prop <code>role</code> for your user. The accepted values are <code>administrator</code>, <code>employee</code> and <code>visitor</code>.</p>
+<p class="note">Ask a Chancela administrator to check two things: that your user has the prop <code>role</code> with one of those values, and that this app has <b>Read</b> ticked on the prop <code>role</code> (without it, Chancela does not show it to this app).</p>`
+        : `<p class="note"><b>Reason:</b> your user is <code>${escape(session.who.role)}</code> and has none of this app's permissions: <code>tasks.readAll</code>, <code>tasks.complete</code> or <code>tasks.editAll</code>.</p>
+<p class="note">Ask a Chancela administrator to tick the permission you need on your user, and to check that this app has <b>Read</b> ticked on those permissions (without it, Chancela does not show them to this app).</p>`;
+      return notice("No access", `<p class="note">You signed in as <b>${escape(session.who.email)}</b>, but that user has no access to ${escape(label.name)}.</p>
 ${why}
-<p><a class="btn primary" href="/">Tentar de novo</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Abrir o Chancela</a></p>`, 403);
+<p><a class="btn primary" href="/">Try again</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Open Chancela</a></p>`, 403);
     }
-    return page(BOARD, true);
+    return page(BOARD);
   });
 
-  // After "Sair". Going straight back to `/` would sign the person in again, because the
+  // After "Sign out". Going straight back to `/` would sign the person in again, because the
   // session at Chancela is still open: only Chancela can end it.
-  server.route("GET", "/saiu", () => {
+  server.route("GET", "/signed-out", () => {
     const chancela = chancelaUrl(ctx);
-    return notice("Você saiu", `<p class="note">Você saiu do Moljud Control neste navegador.</p>
-<p class="note">Sua sessão no Chancela continua aberta, e é ela que abre este e os outros sistemas. Em um computador compartilhado, saia também de lá.</p>
-<p><a class="btn primary" href="/">Entrar de novo</a>${chancela ? ` <a class="btn" href="${escape(chancela)}/me">Sair do Chancela</a>` : ""}</p>`);
+    return notice("You signed out", `<p class="note">You signed out of ${escape(label.name)} in this browser.</p>
+<p class="note">Your session at Chancela is still open, and it is what opens this app and the organization's other apps. On a shared computer, sign out there too.</p>
+<p><a class="btn primary" href="/">Sign in again</a>${chancela ? ` <a class="btn" href="${escape(chancela)}/me">Sign out of Chancela</a>` : ""}</p>`);
   });
 }

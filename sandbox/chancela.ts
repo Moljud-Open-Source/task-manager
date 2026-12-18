@@ -7,12 +7,12 @@ import { PUBLIC_ORIGIN, publicOrigin } from "./http.ts";
 // three flags of this app (`tasks.readAll`, `tasks.editAll`, `tasks.complete`).
 // Nothing else is read, and nothing is ever written there.
 //
-// Two secrets configure it (see LEIAME.md, "Como configurar no Chancela"):
+// Two secrets configure it (see docs/setup.md):
 //   CHANCELA_URL      the address of the Chancela installation
 //   CHANCELA_API_KEY  the credential (chk_…) of this app, created in Chancela's panel
 
-/** The values of the prop `role` (Moljud's schema for internal users). Anything else means no access. */
-export type Role = "administrador" | "funcionario" | "visitante";
+/** The values of the prop `role`. Anything else means no access. */
+export type Role = "administrator" | "employee" | "visitor";
 
 /**
  * What a person may do here. Everyone with access sees the board and exports it.
@@ -57,26 +57,33 @@ export class ChancelaError extends Error {
 }
 
 /**
- * The prop `role` and the flags of this app, as in Moljud's schema for internal users
- * (github.com/NEWMOLJUD/Especificacacao-de-schema-do-usuario-interno-moljud).
+ * The prop `role` and the flags of this app in Chancela (see docs/setup.md).
  * A flag is a flat prop: the dot does not nest. Only the boolean `true` grants it.
  */
 export const ROLE_PROP = "role";
 export const FLAGS = { readAll: "tasks.readAll", editAll: "tasks.editAll", complete: "tasks.complete" } as const;
-const ROLES: Role[] = ["administrador", "funcionario", "visitante"];
+/**
+ * Each accepted value of `role` and the role it means. The Portuguese values come from
+ * the first installations of this app and keep working, so a directory that already
+ * uses them needs no change.
+ */
+const ROLES: Record<string, Role> = {
+  administrator: "administrator", employee: "employee", visitor: "visitor",
+  administrador: "administrator", funcionario: "employee", visitante: "visitor",
+};
 
 const propsOf = (props: unknown): Record<string, unknown> =>
   typeof props === "object" && props !== null && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
 
 export function roleOf(props: unknown): Role | null {
   const value = Object.hasOwn(propsOf(props), ROLE_PROP) ? propsOf(props)[ROLE_PROP] : undefined;
-  return typeof value === "string" && (ROLES as string[]).includes(value) ? (value as Role) : null;
+  return typeof value === "string" && Object.hasOwn(ROLES, value) ? ROLES[value] : null;
 }
 
 /**
  * What the props allow here, or null for no access.
- * - `administrador` may do everything; their flags are ignored;
- * - `funcionario` and `visitante` may only what the flags of this app give: `tasks.readAll`
+ * - `administrator` may do everything; their flags are ignored;
+ * - `employee` and `visitor` may only what the flags of this app give: `tasks.readAll`
  *   sees the board; `tasks.editAll` also creates, edits, moves, completes, comments, archives
  *   and duplicates; `tasks.complete` also completes and may be put in charge of a task.
  *   Every flag includes `tasks.readAll`; no flag includes another one. Without a flag, no access.
@@ -84,7 +91,7 @@ export function roleOf(props: unknown): Role | null {
 export function canOf(props: unknown): Can | null {
   const role = roleOf(props);
   if (role === null) return null;
-  if (role === "administrador") return { edit: true, complete: true, assignable: true, admin: true };
+  if (role === "administrator") return { edit: true, complete: true, assignable: true, admin: true };
   const all = propsOf(props);
   const flag = (name: string) => Object.hasOwn(all, name) && all[name] === true;
   const edit = flag(FLAGS.editAll), complete = flag(FLAGS.complete);
@@ -179,7 +186,7 @@ export async function resolveApiToken(ctx: Ctx, token: string): Promise<Identity
 const MAX_PAGES = 20; // 2,000 users: far below the 50 outbound calls a request may make
 
 /**
- * Everyone in Chancela who can be put in charge of a task: active, and `administrador` or
+ * Everyone in Chancela who can be put in charge of a task: active, and `administrator` or
  * with `tasks.complete`. `admin` tells the two apart on the screen.
  * Null when this app was not given the power "list users" there.
  */
