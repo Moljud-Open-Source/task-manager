@@ -33,13 +33,13 @@ function savePrefs() {
 }
 
 // What the person may do follows Chancela, as the server reports in `me.can`: an
-// administrator of Chancela does everything; writeAll creates, edits, moves, completes,
+// administrator or the root of Chancela does everything; writeAll creates, edits, moves, completes,
 // comments, archives and duplicates; readAll only sees. The server enforces it: this
 // only hides what is not allowed.
 const isAdmin = () => !!(me && me.can && me.can.admin);
 const canEdit = () => !!(me && me.can && me.can.edit);
 const canComplete = () => !!(me && me.can && me.can.complete);
-/** For the list of who can be put in charge: "admin" is an administrator of Chancela, "basic" someone with writeAll. */
+/** For the list of who can be put in charge: "admin" is an administrator or the root of Chancela, "basic" someone with writeAll. */
 const ROLE_LABEL = { admin: "Administrador", basic: "Altera tarefas" };
 const myAccess = () => isAdmin() ? "administrador" : canEdit() ? "altera tarefas" : canComplete() ? "conclui tarefas" : "somente leitura";
 const onBoard = () => view !== "usuarios" && view !== "api";
@@ -835,7 +835,7 @@ function renderUsers() {
   fill($("view-usuarios"),
     h("h2", { class: "section-title" }, "Usuários"),
     h("p", { class: "note", style: { marginTop: "6px" } },
-      "As pessoas deste sistema vêm do Chancela: é lá que se cria, desativa ou exclui um usuário e se marcam as permissões. Administradores do Chancela fazem tudo. Os demais fazem só o que as permissões deste sistema dão: readAll vê o quadro; writeAll cria, edita, move, conclui, comenta, arquiva e duplica tarefas, e pode ser responsável por uma. Esta lista mostra quem pode ser responsável: administradores e quem tem writeAll."),
+      "As pessoas deste sistema vêm do Chancela: é lá que se cria, desativa ou exclui um usuário e se marcam as permissões. Administradores e o root do Chancela fazem tudo. Os demais fazem só o que as permissões deste sistema dão: readAll vê o quadro; writeAll cria, edita, move, conclui, comenta, arquiva e duplica tarefas, e pode ser responsável por uma. Esta lista mostra quem pode ser responsável: administradores e quem tem writeAll."),
     chancela && chancela.url ? h("p", { style: { marginTop: "10px" } }, h("a", { class: "btn primary", href: `${chancela.url}/admin/`, target: "_blank", rel: "noopener" }, "Gerenciar no Chancela")) : null,
     chancela && !chancela.listed ? h("p", { class: "note", style: { marginTop: "10px" } },
       "Esta lista mostra só quem já abriu o quadro. Para ver todos e poder atribuir tarefas a quem ainda não entrou, marque o poder “Listar usuários” no app deste sistema dentro do Chancela.") : null,

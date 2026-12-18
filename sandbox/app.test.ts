@@ -1,6 +1,6 @@
 import type { Database, Databases, SqlParam } from "../deps/databases.ts";
 import type { App, Tests } from "../deps/testing.ts";
-import { canOf } from "./chancela.ts";
+import { administers, canOf } from "./chancela.ts";
 import { openDb } from "./db.ts";
 
 // The users come from Chancela, so every test answers this app's calls to it with a
@@ -15,7 +15,7 @@ const BIA = "bia@exemplo.com";
 type Json = Record<string, any>;
 type Sqlite = { exec(sql: string): void; prepare(sql: string): { all(...params: unknown[]): unknown[] } };
 type Fake = {
-  users: Map<string, { active: boolean; admin?: boolean; props: Json }>;
+  users: Map<string, { active: boolean; admin?: boolean; root?: boolean; props: Json }>;
   schemas: Json[]; // what the app sent to PUT /api/v1/schema
   sessions: Map<string, string>; // this app's cookie token -> e-mail
   codes: Map<string, string>; // one-time code -> e-mail
@@ -34,7 +34,7 @@ function answer(fake: Fake, request: Request, body: Json | null): Response {
   if (request.headers.get("Authorization") !== `Bearer ${KEY}`) return Response.json({ error: { code: "unauthorized" } }, { status: 401 });
   const seen = (email: string | undefined) => {
     const user = email ? fake.users.get(email) : undefined;
-    return user?.active ? { valid: true, email, expires_at: Date.now() + 3_600_000, admin: user.admin === true, root: false, props: user.props } : null;
+    return user?.active ? { valid: true, email, expires_at: Date.now() + 3_600_000, admin: user.admin === true, root: user.root === true, props: user.props } : null;
   };
   if (url.pathname === "/api/v1/schema" && request.method === "PUT") {
     fake.schemas.push(body ?? {});
@@ -62,7 +62,7 @@ function answer(fake: Fake, request: Request, body: Json | null): Response {
     const all = [...fake.users].sort(([a], [b]) => (a < b ? -1 : 1)).filter(([email]) => email > (url.searchParams.get("cursor") ?? ""));
     const page = all.slice(0, 2); // tiny pages, so paging is exercised
     return Response.json({
-      users: page.map(([email, user]) => ({ email, active: user.active, admin: user.admin === true, root: false, props: user.active ? user.props : {} })),
+      users: page.map(([email, user]) => ({ email, active: user.active, admin: user.admin === true, root: user.root === true, props: user.active ? user.props : {} })),
       next_cursor: all.length > 2 ? page[1][0] : null,
     });
   }
@@ -75,9 +75,15 @@ const EVERYTHING = { edit: true, complete: true, assignable: true, admin: true }
 const WRITER = { edit: true, complete: true, assignable: true, admin: false };
 const READER = { edit: false, complete: false, assignable: false, admin: false };
 
-/** Adds the person to the stand-in (an administrator of Chancela, or with this app's props) and returns the cookie of a browser where they are signed in. */
-function signIn(fake: Fake, email: string, access: "admin" | Json = {}): string {
-  fake.users.set(email, access === "admin" ? { active: true, admin: true, props: {} } : { active: true, props: { ...access } });
+/**
+ * Adds the person to the stand-in (an administrator of Chancela, its root, or with this app's props) and
+ * returns the cookie of a browser where they are signed in. "root" is the root alone, with `admin` false,
+ * so that the root is shown to count by itself.
+ */
+function signIn(fake: Fake, email: string, access: "admin" | "root" | Json = {}): string {
+  fake.users.set(email, access === "admin" ? { active: true, admin: true, props: {} }
+    : access === "root" ? { active: true, admin: false, root: true, props: {} }
+    : { active: true, props: { ...access } });
   const token = `session-token-of-${email.split("@")[0]}-0000`;
   fake.sessions.set(token, email);
   return `chancela_app_session=${token}`;
@@ -111,6 +117,15 @@ export default function ({ test, assert }: Tests) {
     ]) assert.equal(canOf(false, props), null, JSON.stringify(props));
     for (const admin of ["true", 1, "admin", {}, null, undefined]) assert.equal(canOf(admin, WRITES), WRITER, `admin: ${JSON.stringify(admin)}`);
     for (const props of [null, "writeAll", ["writeAll"], 7]) assert.equal(canOf(false, props), null, JSON.stringify(props));
+  });
+
+  test("an administrator or the root of Chancela administers here; only the boolean true counts", () => {
+    for (const data of [{ admin: true }, { root: true }, { admin: true, root: true }, { admin: false, root: true }, { admin: true, root: false }]) {
+      assert.equal(administers(data), true, JSON.stringify(data));
+    }
+    for (const data of [{}, { admin: false, root: false }, { admin: "true" }, { root: 1 }, { props: { admin: true, root: true } }, null, undefined, "admin", [true]]) {
+      assert.equal(administers(data), false, JSON.stringify(data));
+    }
   });
 
   chancela("the app sends its schema to Chancela once, before the first question about a person", async (app, fake) => {
@@ -321,18 +336,21 @@ export default function ({ test, assert }: Tests) {
     fake.users.set("hugo@exemplo.com", { active: false, admin: true, props: {} }); // a deactivated administrator
     fake.users.set("ivo@exemplo.com", { active: true, props: { readAll: false, writeAll: false } });
     fake.users.set("joana@exemplo.com", { active: true, props: { writeAll: "true" } }); // not a boolean
+    fake.users.set("rosa@exemplo.com", { active: true, admin: false, root: true, props: {} }); // the root
+    fake.users.set("tito@exemplo.com", { active: true, root: "true" as unknown as boolean, props: {} }); // not a boolean
 
     const board = await get(app, "/api/board", ana);
     assert.equal(board.chancela, { url: URL_, listed: true });
     assert.equal(board.people.map((p: Json) => [p.id, p.username, p.role, p.status]), [
       [ANA, "ana", "admin", "active"], [BIA, "bia", "basic", "active"], ["edu@exemplo.com", "edu", "basic", "active"],
+      ["rosa@exemplo.com", "rosa", "admin", "active"],
     ]);
     // Someone who never opened the board can be put in charge; someone without access cannot.
     const { card } = (await (await post(app, "/api/cards", { title: "Tarefa", ownerIds: ["edu@exemplo.com", BIA] }, ana)).json()) as Json;
     assert.equal(card.ownerIds, ["edu@exemplo.com", BIA]);
     assert.equal((await post(app, "/api/cards", { title: "x", ownerId: "dani@exemplo.com" }, ana)).status, 422);
     assert.equal((await post(app, "/api/cards", { title: "x", ownerId: "caio@exemplo.com" }, ana)).status, 422);
-    for (const email of ["fabi@exemplo.com", "gil@exemplo.com", "hugo@exemplo.com", "ivo@exemplo.com", "joana@exemplo.com"]) {
+    for (const email of ["fabi@exemplo.com", "gil@exemplo.com", "hugo@exemplo.com", "ivo@exemplo.com", "joana@exemplo.com", "tito@exemplo.com"]) {
       assert.equal((await post(app, "/api/cards", { title: "x", ownerId: email }, ana)).status, 422, email);
     }
 
@@ -491,6 +509,12 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await get(app, "/api/board", boss)).me.can, EVERYTHING);
     assert.equal((await post(app, "/api/columns", { name: "Bloqueado" }, boss)).status, 201);
     assert.equal((await post(app, `/api/cards/${card.id}`, undefined, boss, "DELETE")).status, 200);
+
+    // The root of Chancela does everything too, even with admin false in the answer.
+    const root = signIn(fake, "rosa@exemplo.com", "root");
+    const seen = (await get(app, "/api/board", root)).me;
+    assert.equal([seen.admin, seen.can], [true, EVERYTHING]);
+    assert.equal((await post(app, "/api/columns", { name: "Revisão" }, root)).status, 201);
   });
 
   chancela("the last column is done, and edits by two people do not overwrite each other", async (app, fake) => {

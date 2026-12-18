@@ -4,8 +4,8 @@ import { PUBLIC_ORIGIN, publicOrigin } from "./http.ts";
 // The only file that talks to Chancela, the organization's user directory.
 // This app keeps no accounts, passwords or sessions of its own: on every
 // request it asks Chancela who the person is, whether they are an administrator
-// there, and the two props of this app (`readAll`, `writeAll`). Nothing else
-// is read; the only thing written there is this app's own schema.
+// or the root there, and the two props of this app (`readAll`, `writeAll`).
+// Nothing else is read; the only thing written there is this app's own schema.
 //
 // Two secrets configure it (see LEIAME.md, "Como configurar no Chancela"):
 //   CHANCELA_URL      the address of the Chancela installation
@@ -17,11 +17,11 @@ import { PUBLIC_ORIGIN, publicOrigin } from "./http.ts";
  * - complete: complete a task (move it to the last column);
  * - assignable: may be put in charge of a task;
  * - admin: also delete tasks, manage the columns and import.
- * `writeAll` gives edit, complete and assignable; an administrator of Chancela has all four.
+ * `writeAll` gives edit, complete and assignable; an administrator or the root of Chancela has all four.
  */
 export type Can = { edit: boolean; complete: boolean; assignable: boolean; admin: boolean };
 
-/** `admin` is whether Chancela says the person is one of its administrators; `can` is null when there is no access here. */
+/** `admin` is whether Chancela says the person is one of its administrators or its root; `can` is null when there is no access here. */
 export type Identity = { email: string; admin: boolean; can: Can | null };
 
 /**
@@ -70,12 +70,21 @@ export const SCHEMA = {
   },
 } as const;
 
+/**
+ * Whether Chancela's answer about a person says they administer Chancela: an
+ * administrator (`admin`) or the root (`root`). Chancela says the root is also an
+ * administrator, but either one is enough here. Only the boolean `true` counts.
+ */
+export const administers = (data: unknown): boolean =>
+  typeof data === "object" && data !== null && ((data as Record<string, unknown>).admin === true || (data as Record<string, unknown>).root === true);
+
 const propsOf = (props: unknown): Record<string, unknown> =>
   typeof props === "object" && props !== null && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
 
 /**
  * What Chancela's answer allows here, or null for no access.
- * - an administrator of Chancela may do everything, whatever the props say;
+ * - an administrator or the root of Chancela may do everything, whatever the props say
+ *   (`admin` is `administers(answer)`);
  * - `writeAll` creates, edits, moves, completes, comments, archives and duplicates, and may be in charge;
  * - `readAll` only sees the board. Without one of them, no access.
  * A prop is a flat key of this app's own schema. Only the boolean `true` grants it.
@@ -145,13 +154,14 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
 function identity(data: Record<string, unknown>): Identity {
   const email = text(data.email);
   if (!email) throw new ChancelaError("UNAVAILABLE", "answer without e-mail");
-  return { email: email.toLowerCase(), admin: data.admin === true, can: canOf(data.admin, data.props) };
+  const admin = administers(data);
+  return { email: email.toLowerCase(), admin, can: canOf(admin, data.props) };
 }
 
 // The schema is sent once per instance of the server, before the first question about
 // a person. A failure is forgotten, so the next request tries again, and never stops
 // the sign-in: without the schema, Chancela still says who the person is and whether
-// they are an administrator.
+// they are an administrator or the root.
 let schemaSent: Promise<void> | null = null;
 function ensureSchema(ctx: Ctx): Promise<void> {
   schemaSent ??= call(ctx, "PUT", "/schema", SCHEMA).then(({ status }) => {
@@ -193,8 +203,8 @@ export async function resolveApiToken(ctx: Ctx, token: string): Promise<Identity
 const MAX_PAGES = 20; // 2,000 users: far below the 50 outbound calls a request may make
 
 /**
- * Everyone in Chancela who can be put in charge of a task: active, and an administrator of
- * Chancela or with `writeAll`. `admin` tells the two apart on the screen.
+ * Everyone in Chancela who can be put in charge of a task: active, and an administrator or
+ * the root of Chancela, or with `writeAll`. `admin` tells the two apart on the screen.
  * Null when this app was not given the power "list users" there.
  */
 export async function listPeople(ctx: Ctx): Promise<{ email: string; admin: boolean }[] | null> {
@@ -206,7 +216,7 @@ export async function listPeople(ctx: Ctx): Promise<{ email: string; admin: bool
     if (status !== 200 || !Array.isArray(data.users)) throw new ChancelaError("UNAVAILABLE", `status ${status}`);
     for (const user of data.users as Record<string, unknown>[]) {
       const email = text(user?.email);
-      const can = canOf(user?.admin, user?.props);
+      const can = canOf(administers(user), user?.props);
       if (email && can?.assignable && user.active === true) people.push({ email: email.toLowerCase(), admin: can.admin });
     }
     cursor = text(data.next_cursor);

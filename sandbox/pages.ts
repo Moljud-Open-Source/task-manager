@@ -82,7 +82,7 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
   <li><code>CHANCELA_API_KEY</code>: a credencial <code>chk_…</code> do passo 1;</li>
   <li><code>PUBLIC_ORIGIN</code> (opcional): o endereço que as pessoas abrem no navegador, como <code>https://tasks.suaempresa.com</code>, só o site, sem nada depois. É preciso apenas quando esse endereço só encaminha para o Worker e o endereço mostrado no passo 1 sai diferente (por exemplo, <code>…workers.dev</code>).</li>
   </ul></li>
-<li><b>De volta ao Chancela, em Usuários</b>, abra cada pessoa. Administradores do Chancela fazem tudo aqui. Para os demais, as permissões deste app aparecem assim que esta página carregar com os secrets configurados (o sistema envia o próprio schema ao Chancela): <code>readAll</code> vê o quadro; <code>writeAll</code> cria, edita, move, conclui, comenta, arquiva e duplica tarefas, e pode ser responsável por uma. Sem uma delas, a pessoa não entra.</li>
+<li><b>De volta ao Chancela, em Usuários</b>, abra cada pessoa. Administradores e o root do Chancela fazem tudo aqui. Para os demais, as permissões deste app aparecem assim que esta página carregar com os secrets configurados (o sistema envia o próprio schema ao Chancela): <code>readAll</code> vê o quadro; <code>writeAll</code> cria, edita, move, conclui, comenta, arquiva e duplica tarefas, e pode ser responsável por uma. Sem uma delas, a pessoa não entra.</li>
 </ol>
 <p class="note">Depois de salvar, recarregue esta página.</p>
 <p><a class="btn primary" href="/">Tentar de novo</a></p>`, 503, true);
@@ -200,7 +200,7 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
     if (url.search) return redirect("/");
     if (!session.who.can) {
       return notice("Sem acesso", `<p class="note">Você entrou como <b>${escape(session.who.email)}</b>, mas esse usuário não tem acesso ao Moljud Control.</p>
-<p class="note"><b>Motivo:</b> o seu usuário não é administrador do Chancela e não tem nenhuma permissão deste sistema marcada: <code>${PROPS.read}</code> ou <code>${PROPS.write}</code>.</p>
+<p class="note"><b>Motivo:</b> o seu usuário não é administrador nem root do Chancela e não tem nenhuma permissão deste sistema marcada: <code>${PROPS.read}</code> ou <code>${PROPS.write}</code>.</p>
 <p class="note">Peça a um administrador do Chancela para abrir o seu usuário e, no app deste sistema, marcar <code>${PROPS.read}</code> (ver o quadro) ou <code>${PROPS.write}</code> (alterar tarefas).</p>
 <p><a class="btn primary" href="/">Tentar de novo</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Abrir o Chancela</a></p>`, 403);
     }

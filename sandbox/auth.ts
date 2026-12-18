@@ -19,7 +19,7 @@ export type User = { id: string; admin: boolean; username: string; email: string
  * What a route asks of the person, besides seeing the board:
  * - read: nothing more (`readAll` or `writeAll`);
  * - edit: `writeAll`;
- * - admin: an administrator of Chancela.
+ * - admin: an administrator or the root of Chancela.
  */
 export type Need = "read" | "edit" | "admin";
 
@@ -92,7 +92,7 @@ export function signedIn(ctx: Ctx, handler: Guarded, need: Need = "read") {
     if (!who && apiToken !== null) return fail(401, "INVALID_TOKEN", "Token de API inválido, expirado ou revogado. Crie outro no seu perfil do Chancela.");
     if (!who) return fail(401, "NOT_SIGNED_IN", "Sua sessão terminou. Entre de novo.");
     if (!who.can) return fail(403, "NO_ACCESS", `Seu usuário não tem acesso a este sistema: falta uma permissão deste app no Chancela (${PROPS.read} ou ${PROPS.write}). Peça a um administrador do Chancela.`);
-    if (need === "admin" && !who.can.admin) return fail(403, "FORBIDDEN", "Só administradores do Chancela podem fazer isso.");
+    if (need === "admin" && !who.can.admin) return fail(403, "FORBIDDEN", "Só administradores ou o root do Chancela podem fazer isso.");
     if (need === "edit" && !who.can.edit) return fail(403, "FORBIDDEN", `O seu perfil não pode alterar tarefas: falta a permissão ${PROPS.write}.`);
     return handler(request, { id: who.email, admin: who.admin, username: nameOf(who.email), email: who.email, can: who.can }, params);
   };

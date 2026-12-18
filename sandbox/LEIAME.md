@@ -4,28 +4,28 @@ Quadro de tarefas interno da Moljud: Quadro, Lista e Painel.
 
 Este sistema **não guarda usuários, senhas nem sessões**. Tudo isso vem do [Chancela](https://github.com/NEWMOLJUD/Chancela), o cadastro de usuários da organização: a pessoa entra no Chancela (com a conta Google) e já está dentro do Moljud Control. A cada requisição o sistema pergunta ao Chancela quem é a pessoa, então sair de lá, ser desativado, deixar de ser administrador ou perder uma permissão vale na hora.
 
-## O que este sistema lê: administradores do Chancela, `readAll` e `writeAll`
+## O que este sistema lê: administrador ou root do Chancela, `readAll` e `writeAll`
 
-Do Chancela, este sistema lê duas coisas: se a pessoa é **administradora do Chancela** e as duas permissões (props) deste app, **`readAll`** e **`writeAll`**. As permissões são deste app: o próprio sistema as define no Chancela (ele envia o seu schema na primeira vez em que pergunta por alguém), e um administrador do Chancela as marca por pessoa, dentro deste app, no painel de lá. Nada mais é escrito no Chancela.
+Do Chancela, este sistema lê duas coisas: se a pessoa é **administradora ou root do Chancela** e as duas permissões (props) deste app, **`readAll`** e **`writeAll`**. As permissões são deste app: o próprio sistema as define no Chancela (ele envia o seu schema na primeira vez em que pergunta por alguém), e um administrador do Chancela as marca por pessoa, dentro deste app, no painel de lá. Nada mais é escrito no Chancela.
 
 | No Chancela | O que dá aqui |
 |---|---|
-| Administrador do Chancela | Tudo, inclusive excluir tarefas, criar, editar, reordenar e excluir colunas, e importar |
+| Administrador ou root do Chancela | Tudo, inclusive excluir tarefas, criar, editar, reordenar e excluir colunas, e importar |
 | `writeAll` | Ver o quadro, criar, editar, mover, **concluir**, comentar, arquivar e duplicar tarefas, e **poder ser responsável** por uma. Inclui `readAll` |
 | `readAll` | Ver o quadro (e exportá-lo) |
 | Nenhuma, e não é administrador | **Não entra.** A página inicial explica o motivo |
 
 - Uma permissão só vale marcada como **sim** (o booleano `true`). Desmarcada, ausente, ou com outro tipo de valor (como o texto `"true"`) é "não".
-- Um administrador do Chancela faz tudo aqui, com as permissões marcadas ou não.
+- Um administrador ou o root do Chancela faz tudo aqui, com as permissões marcadas ou não. O root é o e-mail em `CHANCELA_FIRST_ROOT_EMAIL`, no Chancela.
 - Permissões de outros sistemas não existem para este: cada app enxerga só as próprias.
 
-Quem pode ser responsável por uma tarefa: administradores do Chancela e quem tem `writeAll`.
+Quem pode ser responsável por uma tarefa: administradores e root do Chancela, e quem tem `writeAll`.
 
 Nada mais é lido: nem nome, nem departamento. O e-mail identifica a pessoa, e a parte antes do `@` aparece como nome no quadro.
 
 ### Quem pode o quê
 
-| Ação | Administrador do Chancela | `writeAll` | `readAll` | sem permissão |
+| Ação | Administrador ou root do Chancela | `writeAll` | `readAll` | sem permissão |
 |---|---|---|---|---|
 | Ver o quadro, o histórico e exportar | sim | sim | sim | não entra |
 | Concluir tarefa (mover para a última coluna) | sim | sim | não | não entra |
@@ -56,7 +56,7 @@ Quem administra o Chancela faz os passos 1 e 3. Quem publica este sistema faz o 
 
    Se as pessoas abrem este sistema por um domínio que só **encaminha** para o Worker (o sistema então enxerga o próprio endereço como `…workers.dev`), cadastre também `PUBLIC_ORIGIN`, do mesmo jeito, com o endereço que aparece no navegador, como `https://tasks.suaempresa.com` (só o site, sem nada depois). É esse o endereço que o sistema passa a informar ao Chancela, e é ele que deve estar em *Sites deste app*. Um domínio ligado direto no Worker (**Settings → Domains & Routes**) não precisa disso.
 
-3. **Marque as permissões de cada pessoa**, em **Usuários**. Assim que este sistema for publicado com os secrets e alguém o abrir, ele envia o próprio schema ao Chancela, e `readAll` e `writeAll` aparecem dentro deste app na página de cada usuário. Administradores do Chancela não precisam de nada marcado. Quem não tiver nenhuma das duas não entra.
+3. **Marque as permissões de cada pessoa**, em **Usuários**. Assim que este sistema for publicado com os secrets e alguém o abrir, ele envia o próprio schema ao Chancela, e `readAll` e `writeAll` aparecem dentro deste app na página de cada usuário. Administradores e o root do Chancela não precisam de nada marcado. Quem não tiver nenhuma das duas não entra.
 
 Publique o Chancela (na versão que tem tokens de API pessoais) **antes** deste sistema.
 
@@ -71,7 +71,7 @@ Publique o Chancela (na versão que tem tokens de API pessoais) **antes** deste 
 Para usar o sistema sem navegador (um script, um agente), a pessoa cria um **token de API pessoal no Chancela**: no perfil dela (`/me`), em **Tokens de API**, escolhendo "Moljud Control" na lista de apps. A aba **API** do quadro tem o atalho.
 
 - O token começa com `cht_`, aparece uma única vez e vale de 1 a 365 dias (o padrão é 90). Cada pessoa tem até 10 por app.
-- Ele é enviado em cada chamada, no cabeçalho `Authorization: Bearer <token>`, e faz o que o dono pode fazer: token de um administrador do Chancela faz tudo, e os demais fazem o que `readAll` e `writeAll` do dono dão.
+- Ele é enviado em cada chamada, no cabeçalho `Authorization: Bearer <token>`, e faz o que o dono pode fazer: token de um administrador ou do root do Chancela faz tudo, e os demais fazem o que `readAll` e `writeAll` do dono dão.
 - As rotas são as mesmas que a tela usa. As principais: `GET /api/board`, `POST /api/cards`, `PATCH /api/cards/:id`, `POST /api/cards/:id/comments`, `POST /api/cards/:id/archive`, `GET /api/export`, `POST /api/import`.
 - Ele para de valer quando vence, quando o dono o revoga no Chancela, quando o dono é desativado, ou quando o administrador desmarca "Permitir tokens de API pessoais" no app.
 
@@ -85,7 +85,7 @@ Ao publicar esta versão sobre um banco que já tem dados:
 
 - As tarefas, colunas, comentários e históricos continuam. Onde havia o id de uma pessoa, passa a haver o **e-mail** que ela tinha aqui. Para que as tarefas continuem com o mesmo dono, a pessoa precisa existir no Chancela **com o mesmo e-mail**.
 - Contas, senhas, links de convite, sessões, tokens `mjc_`, a página `/setup` e os roots deixam de existir, e os dados deles são apagados. **Não há volta** sem restaurar um backup do banco.
-- Quem estava no quadro aparece como "Sem acesso" até o Chancela confirmar a pessoa (ativa, e administradora do Chancela ou com `writeAll`).
+- Quem estava no quadro aparece como "Sem acesso" até o Chancela confirmar a pessoa (ativa, e administradora ou root do Chancela, ou com `writeAll`).
 - O secret `SETUP_ROOT_PASSWORD_SHA256` pode ser removido.
 
 ## Decisões e limites

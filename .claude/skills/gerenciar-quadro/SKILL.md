@@ -21,7 +21,7 @@ Na mesma mensagem em que chama o formulário, explique em poucas linhas:
 
 - **Como gerar o token**: os usuários deste sistema vêm do Chancela, e o token também. No Chancela, abra o seu perfil (`/me`) → **Tokens de API** → escolha "Moljud Control" na lista de apps → criar token. A aba **API** do quadro tem o atalho. Ele começa com `cht_`. Se o app não aparecer na lista, um administrador do Chancela precisa marcar "Permitir tokens de API pessoais" nele.
 - **Validade**: como o token fica salvo, escolha um prazo que cubra o uso (o padrão é 90 dias, o máximo 365). Quando ele vencer, a skill pede outro.
-- **O que o token pode fazer**: ele age como o dono. Quem tem `role` = `user` no Chancela cria, edita, move, comenta, arquiva e duplica tarefas. Só quem tem `role` = `administrator` exclui tarefas e mexe em colunas. O token não muda o papel de ninguém.
+- **O que o token pode fazer**: ele age como o dono. Quem tem `writeAll` neste app, no Chancela, cria, edita, move, conclui, comenta, arquiva e duplica tarefas; quem tem só `readAll` apenas lê. Só administradores ou o root do Chancela excluem tarefas, mexem em colunas e importam. O token não muda o papel de ninguém.
 - **Onde fica salvo**: no ambiente de nuvem desta sessão. Toda sessão desse ambiente, de qualquer repositório, consegue agir no quadro com esse token. Siga as regras do ambiente sobre onde salvar (ambiente próprio do repositório em vez do Default, quando for o caso).
 
 Se o usuário recusar o formulário, não insista: diga que a credencial pode ser adicionada nas configurações do ambiente (Network secrets) e pare.
@@ -45,7 +45,7 @@ Com credencial de rede, **não envie o cabeçalho `Authorization`**: o proxy col
 curl -sS "$URL/api/board"
 ```
 
-A resposta traz `me` (dono do token e `role`: `admin` para `administrator`, `basic` para `user`), `columns`, `cards` e `people`. Diga ao usuário como quem você entrou e com qual perfil. Use essa resposta para transformar nomes em ids: o usuário fala "a tarefa X", "a coluna Fazendo", "a Maria"; a API quer `id`. O `id` de uma pessoa é o e-mail dela.
+A resposta traz `me` (dono do token, `admin` se ele é administrador ou root do Chancela, e `can`, o que ele pode fazer), `columns`, `cards` e `people`. Diga ao usuário como quem você entrou e com qual perfil. Use essa resposta para transformar nomes em ids: o usuário fala "a tarefa X", "a coluna Fazendo", "a Maria"; a API quer `id`. O `id` de uma pessoa é o e-mail dela.
 
 Logo depois de salvar a credencial, o proxy pode levar alguns segundos para usá-la: se vier `401` ou `request blocked`, espere cerca de um minuto e tente mais uma vez antes de concluir que o token está errado.
 
@@ -54,8 +54,8 @@ Se algo falhar:
 | Resposta | O que dizer |
 |---|---|
 | `401 INVALID_TOKEN` | Token salvo inválido, expirado ou revogado (ou o dono foi desativado no Chancela). Explique e chame `request_credential` de novo para o mesmo endereço, para o usuário salvar um token novo. |
-| `403 FORBIDDEN` | A ação exige `role` = `administrator` e o dono do token é `user`. |
-| `403 NO_ROLE` | O dono do token não tem a prop `role` válida no Chancela. Só um administrador do Chancela resolve. |
+| `403 FORBIDDEN` | A ação exige mais do que o dono do token tem: excluir tarefas, mexer em colunas e importar só administradores ou o root do Chancela; alterar tarefas exige `writeAll`. |
+| `403 NO_ACCESS` | O dono do token não é administrador nem root do Chancela e não tem `readAll` nem `writeAll` neste app. Só um administrador do Chancela resolve. |
 | `503 CHANCELA_...` | O sistema não conseguiu falar com o Chancela, ou ainda não foi configurado. Não é problema do token: avise e pare. |
 | Conexão recusada ou bloqueada pelo proxy | Em sessão na nuvem, a rede do ambiente pode não liberar esse endereço. Explique isso e não tente contornar. |
 
@@ -97,7 +97,7 @@ Campos de uma tarefa: `title`, `desc` (até 2000), `col` (id da coluna; sem ele,
 
 Diga isso com clareza em vez de procurar um atalho:
 
-- **Usuários não são gerenciados aqui.** Criar, desativar ou excluir uma pessoa, e definir se ela é `administrator` ou `user`, é feito no painel do Chancela por um administrador de lá. Esta skill não chama o Chancela.
+- **Usuários não são gerenciados aqui.** Criar, desativar ou excluir uma pessoa, torná-la administradora e marcar `readAll` ou `writeAll` nela, é feito no painel do Chancela por um administrador de lá. Esta skill não chama o Chancela.
 - **Tokens de API** só são criados e revogados pelo dono, no perfil dele no Chancela.
 - `people` mostra quem pode ser responsável por tarefas. Quem está com `status` `disabled` perdeu o acesso: continua nas tarefas em que já estava, mas não pode ser colocado em novas.
 
