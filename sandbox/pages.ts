@@ -67,7 +67,7 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
   return notice("Set up sign-in with Chancela", `${why}
 <p class="note">The users of this app come from Chancela. Whoever administers Chancela does steps 1 to 3; whoever publishes this app does step 4.</p>
 <ol class="steps">
-<li><b>In Chancela, under Schema</b>, add the prop <code>role</code>, with the values <code>administrator</code>, <code>employee</code> and <code>visitor</code>, and this app's permissions, <code>tasks.readAll</code>, <code>tasks.editAll</code> and <code>tasks.complete</code> (yes/no). (Only the first time.)</li>
+<li><b>In Chancela, under Schema</b>, add the prop <code>role</code>, with the values <code>administrator</code>, <code>employee</code> and <code>visitor</code>, and this app's permissions, <code>tasks.readAll</code>, <code>tasks.editAll</code> and <code>tasks.complete</code>, of type <code>boolean</code>. (Only the first time.)</li>
 <li><b>Under Apps → Create app</b>, name it “${escape(label.name)}” and copy the credential <code>chk_…</code>, which is shown only once. Then, in the app:
   <ul>
   <li>tick <b>Read</b> on <code>role</code>, <code>tasks.readAll</code>, <code>tasks.editAll</code> and <code>tasks.complete</code>, and only on them (do not tick Write);</li>
