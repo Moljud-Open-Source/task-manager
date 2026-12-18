@@ -8,15 +8,13 @@ import { fail, json, readBody } from "./http.ts";
 import { randomId } from "./ids.ts";
 
 // The task board. The last column is "done". Everyone who gets in sees it and exports it.
-// What else a person may do comes from `role` and the flags of this app in Chancela
-// (see `canOf` in chancela.ts):
-// - `tasks.editAll`: create, edit, move, complete, comment, archive and duplicate tasks;
-// - `tasks.complete`: complete a task (move it to the last column), and be put in charge of one;
-// - `administrador`: all that, and also delete tasks, manage the columns and import.
+// What else a person may do comes from Chancela (see `canOf` in chancela.ts):
+// - `writeAll`: create, edit, move, complete, comment, archive and duplicate tasks, and be put in charge of one;
+// - an administrator of Chancela: all that, and also delete tasks, manage the columns and import.
 //
 // People are identified by e-mail and come from Chancela. The table `people` is a copy
-// kept only to list who can be put in charge of a task (`administrador` or `tasks.complete`):
-// its `role` is "admin" for an administrador and "basic" for the others.
+// kept only to list who can be put in charge of a task (an administrator or `writeAll`):
+// its `role` is "admin" for an administrator and "basic" for the others.
 
 type Statement = [string, ...SqlParam[]];
 type Column = { id: string; name: string; wip: number; pos: number };

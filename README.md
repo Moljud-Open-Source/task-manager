@@ -83,7 +83,7 @@ O comando pede o valor em um prompt oculto. Nunca coloque a credencial em arquiv
 
 O secret `SETUP_ROOT_PASSWORD_SHA256`, de versões anteriores, não é mais usado e pode ser removido.
 
-O que o administrador do Chancela precisa fazer (importar o schema com `role` e as permissões `tasks.*`, cadastrar este sistema como app com **Ler** nelas e definir o `role` e as permissões de cada pessoa) está em [sandbox/LEIAME.md](sandbox/LEIAME.md). Banco de dados e demais ligações são criados sozinhos, e `REDOMA_NAME`, que aparece em `wrangler.jsonc`, é gerada automaticamente.
+O que o administrador do Chancela precisa fazer (cadastrar este sistema como app com o poder **Listar usuários** e marcar as permissões `readAll` e `writeAll` de cada pessoa; o schema o próprio sistema envia ao Chancela) está em [sandbox/LEIAME.md](sandbox/LEIAME.md). Banco de dados e demais ligações são criados sozinhos, e `REDOMA_NAME`, que aparece em `wrangler.jsonc`, é gerada automaticamente.
 
 ## Manual
 

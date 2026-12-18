@@ -32,16 +32,16 @@ function savePrefs() {
   } catch { /* preferences are optional */ }
 }
 
-// What the person may do follows `role` and the flags of this app in Chancela, as the
-// server reports in `me.can`: an administrador does everything; tasks.editAll creates,
-// edits, moves, completes, comments, archives and duplicates; tasks.complete completes;
-// tasks.readAll only sees. The server enforces it: this only hides what is not allowed.
+// What the person may do follows Chancela, as the server reports in `me.can`: an
+// administrator of Chancela does everything; writeAll creates, edits, moves, completes,
+// comments, archives and duplicates; readAll only sees. The server enforces it: this
+// only hides what is not allowed.
 const isAdmin = () => !!(me && me.can && me.can.admin);
 const canEdit = () => !!(me && me.can && me.can.edit);
 const canComplete = () => !!(me && me.can && me.can.complete);
-/** For the list of who can be put in charge: "admin" is an administrador, "basic" someone with tasks.complete. */
-const ROLE_LABEL = { admin: "Administrador", basic: "Pode concluir" };
-const myAccess = () => isAdmin() ? "administrador" : canEdit() ? "edita tarefas" : canComplete() ? "conclui tarefas" : "somente leitura";
+/** For the list of who can be put in charge: "admin" is an administrator of Chancela, "basic" someone with writeAll. */
+const ROLE_LABEL = { admin: "Administrador", basic: "Altera tarefas" };
+const myAccess = () => isAdmin() ? "administrador" : canEdit() ? "altera tarefas" : canComplete() ? "conclui tarefas" : "somente leitura";
 const onBoard = () => view !== "usuarios" && view !== "api";
 
 // ---- Dates ----
@@ -835,13 +835,13 @@ function renderUsers() {
   fill($("view-usuarios"),
     h("h2", { class: "section-title" }, "Usuários"),
     h("p", { class: "note", style: { marginTop: "6px" } },
-      "As pessoas deste sistema vêm do Chancela: é lá que se cria, desativa ou exclui um usuário e se marcam as permissões. Administrador faz tudo. Os demais (funcionario e visitante) fazem só o que as permissões deste sistema dão: tasks.readAll vê o quadro; tasks.complete também conclui tarefas e pode ser responsável; tasks.editAll também cria, edita, move, conclui, comenta, arquiva e duplica. Esta lista mostra quem pode ser responsável por uma tarefa: administradores e quem tem tasks.complete."),
+      "As pessoas deste sistema vêm do Chancela: é lá que se cria, desativa ou exclui um usuário e se marcam as permissões. Administradores do Chancela fazem tudo. Os demais fazem só o que as permissões deste sistema dão: readAll vê o quadro; writeAll cria, edita, move, conclui, comenta, arquiva e duplica tarefas, e pode ser responsável por uma. Esta lista mostra quem pode ser responsável: administradores e quem tem writeAll."),
     chancela && chancela.url ? h("p", { style: { marginTop: "10px" } }, h("a", { class: "btn primary", href: `${chancela.url}/admin/`, target: "_blank", rel: "noopener" }, "Gerenciar no Chancela")) : null,
     chancela && !chancela.listed ? h("p", { class: "note", style: { marginTop: "10px" } },
       "Esta lista mostra só quem já abriu o quadro. Para ver todos e poder atribuir tarefas a quem ainda não entrou, marque o poder “Listar usuários” no app deste sistema dentro do Chancela.") : null,
     h("div", { class: "list-wrap" }, h("table", null, head(["Nome", "E-mail", "Papel", "Situação"]),
       h("tbody", null, ...(rows.length ? rows : [h("tr", null, h("td", { colSpan: 4, class: "muted" }, "Ninguém ainda."))])))),
-    h("p", { class: "note", style: { marginTop: "8px" } }, "“Sem acesso” é alguém que já esteve aqui e foi desativado, ou deixou de ser administrador ou de ter tasks.complete no Chancela. Continua aparecendo nas tarefas em que é responsável."));
+    h("p", { class: "note", style: { marginTop: "8px" } }, "“Sem acesso” é alguém que já esteve aqui e foi desativado, ou deixou de ser administrador ou de ter writeAll no Chancela. Continua aparecendo nas tarefas em que é responsável."));
 }
 
 // ---- API: tokens are personal and made in Chancela ----

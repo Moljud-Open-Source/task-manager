@@ -3,16 +3,13 @@ import { PUBLIC_ORIGIN, publicOrigin } from "./http.ts";
 
 // The only file that talks to Chancela, the organization's user directory.
 // This app keeps no accounts, passwords or sessions of its own: on every
-// request it asks Chancela who the person is and reads the prop `role` and the
-// three flags of this app (`tasks.readAll`, `tasks.editAll`, `tasks.complete`).
-// Nothing else is read, and nothing is ever written there.
+// request it asks Chancela who the person is, whether they are an administrator
+// there, and the two props of this app (`readAll`, `writeAll`). Nothing else
+// is read; the only thing written there is this app's own schema.
 //
 // Two secrets configure it (see LEIAME.md, "Como configurar no Chancela"):
 //   CHANCELA_URL      the address of the Chancela installation
 //   CHANCELA_API_KEY  the credential (chk_…) of this app, created in Chancela's panel
-
-/** The values of the prop `role` (Moljud's schema for internal users). Anything else means no access. */
-export type Role = "administrador" | "funcionario" | "visitante";
 
 /**
  * What a person may do here. Everyone with access sees the board and exports it.
@@ -20,14 +17,12 @@ export type Role = "administrador" | "funcionario" | "visitante";
  * - complete: complete a task (move it to the last column);
  * - assignable: may be put in charge of a task;
  * - admin: also delete tasks, manage the columns and import.
+ * `writeAll` gives edit, complete and assignable; an administrator of Chancela has all four.
  */
 export type Can = { edit: boolean; complete: boolean; assignable: boolean; admin: boolean };
 
-/**
- * `role` is null for someone Chancela knows but who has no valid `role` prop; `can` is
- * null when there is no access here (no valid role, or no flag of this app).
- */
-export type Identity = { email: string; role: Role | null; can: Can | null };
+/** `admin` is whether Chancela says the person is one of its administrators; `can` is null when there is no access here. */
+export type Identity = { email: string; admin: boolean; can: Can | null };
 
 /**
  * Why Chancela could not answer:
@@ -56,40 +51,42 @@ export class ChancelaError extends Error {
   }
 }
 
+/** The props of this app in Chancela. The app defines them itself (see `SCHEMA`); nothing else is read. */
+export const PROPS = { read: "readAll", write: "writeAll" } as const;
+
 /**
- * The prop `role` and the flags of this app, as in Moljud's schema for internal users
- * (github.com/NEWMOLJUD/Especificacacao-de-schema-do-usuario-interno-moljud).
- * A flag is a flat prop: the dot does not nest. Only the boolean `true` grants it.
+ * The schema this app sends to Chancela when it starts (`PUT /api/v1/schema`). It is
+ * the definition of this app's props: Chancela keeps it and administrators tick the
+ * values, per user, in its panel. Sending the same document again changes nothing.
  */
-export const ROLE_PROP = "role";
-export const FLAGS = { readAll: "tasks.readAll", editAll: "tasks.editAll", complete: "tasks.complete" } as const;
-const ROLES: Role[] = ["administrador", "funcionario", "visitante"];
+export const SCHEMA = {
+  type: "object",
+  properties: {
+    [PROPS.read]: { type: "boolean", default: false, description: "Vê o quadro e o exporta.", "x-chancela-selfVisible": true },
+    [PROPS.write]: {
+      type: "boolean", default: false, "x-chancela-selfVisible": true,
+      description: "Cria, edita, move, conclui, comenta, arquiva e duplica tarefas, e pode ser responsável por uma. Inclui readAll.",
+    },
+  },
+} as const;
 
 const propsOf = (props: unknown): Record<string, unknown> =>
   typeof props === "object" && props !== null && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
 
-export function roleOf(props: unknown): Role | null {
-  const value = Object.hasOwn(propsOf(props), ROLE_PROP) ? propsOf(props)[ROLE_PROP] : undefined;
-  return typeof value === "string" && (ROLES as string[]).includes(value) ? (value as Role) : null;
-}
-
 /**
- * What the props allow here, or null for no access.
- * - `administrador` may do everything; their flags are ignored;
- * - `funcionario` and `visitante` may only what the flags of this app give: `tasks.readAll`
- *   sees the board; `tasks.editAll` also creates, edits, moves, completes, comments, archives
- *   and duplicates; `tasks.complete` also completes and may be put in charge of a task.
- *   Every flag includes `tasks.readAll`; no flag includes another one. Without a flag, no access.
+ * What Chancela's answer allows here, or null for no access.
+ * - an administrator of Chancela may do everything, whatever the props say;
+ * - `writeAll` creates, edits, moves, completes, comments, archives and duplicates, and may be in charge;
+ * - `readAll` only sees the board. Without one of them, no access.
+ * A prop is a flat key of this app's own schema. Only the boolean `true` grants it.
  */
-export function canOf(props: unknown): Can | null {
-  const role = roleOf(props);
-  if (role === null) return null;
-  if (role === "administrador") return { edit: true, complete: true, assignable: true, admin: true };
+export function canOf(admin: unknown, props: unknown): Can | null {
+  if (admin === true) return { edit: true, complete: true, assignable: true, admin: true };
   const all = propsOf(props);
   const flag = (name: string) => Object.hasOwn(all, name) && all[name] === true;
-  const edit = flag(FLAGS.editAll), complete = flag(FLAGS.complete);
-  if (!edit && !complete && !flag(FLAGS.readAll)) return null;
-  return { edit, complete: edit || complete, assignable: complete, admin: false };
+  if (flag(PROPS.write)) return { edit: true, complete: true, assignable: true, admin: false };
+  if (flag(PROPS.read)) return { edit: false, complete: false, assignable: false, admin: false };
+  return null;
 }
 
 /** The address of Chancela (no trailing slash), or null while it is not configured. Never throws. */
@@ -123,7 +120,7 @@ export function configProblems(ctx: Ctx): string[] {
 
 type Answer = { status: number; data: Record<string, unknown> };
 
-async function call(ctx: Ctx, method: "GET" | "POST", path: string, body?: unknown): Promise<Answer> {
+async function call(ctx: Ctx, method: "GET" | "POST" | "PUT", path: string, body?: unknown): Promise<Answer> {
   const base = chancelaUrl(ctx);
   const key = credential(ctx);
   if (!base || !key || configProblems(ctx).length > 0) throw new ChancelaError("NOT_CONFIGURED");
@@ -148,7 +145,22 @@ const text = (value: unknown): string | null => (typeof value === "string" && va
 function identity(data: Record<string, unknown>): Identity {
   const email = text(data.email);
   if (!email) throw new ChancelaError("UNAVAILABLE", "answer without e-mail");
-  return { email: email.toLowerCase(), role: roleOf(data.props), can: canOf(data.props) };
+  return { email: email.toLowerCase(), admin: data.admin === true, can: canOf(data.admin, data.props) };
+}
+
+// The schema is sent once per instance of the server, before the first question about
+// a person. A failure is forgotten, so the next request tries again, and never stops
+// the sign-in: without the schema, Chancela still says who the person is and whether
+// they are an administrator.
+let schemaSent: Promise<void> | null = null;
+function ensureSchema(ctx: Ctx): Promise<void> {
+  schemaSent ??= call(ctx, "PUT", "/schema", SCHEMA).then(({ status }) => {
+    if (status !== 200) throw new ChancelaError("UNAVAILABLE", `schema refused with status ${status}`);
+  }).catch((error) => {
+    schemaSent = null;
+    throw error;
+  });
+  return schemaSent.catch(() => undefined);
 }
 
 /**
@@ -162,6 +174,7 @@ export type Session = { who: Identity | null; next: string | null; setCookie: st
 
 /** `token` is this app's own cookie or the one-time code that just arrived; `returnUrl` is where the person is. */
 export async function resolveSession(ctx: Ctx, token: string | null, returnUrl?: string): Promise<Session> {
+  await ensureSchema(ctx);
   const { status, data } = await call(ctx, "POST", "/sessions/resolve", { token, ...(returnUrl ? { return_url: returnUrl } : {}) });
   // 422: this address is not among the app's sites in Chancela. A setup problem, like a wrong credential.
   if (status === 422) throw new ChancelaError("REFUSED", "site not registered", "SITE");
@@ -171,6 +184,7 @@ export async function resolveSession(ctx: Ctx, token: string | null, returnUrl?:
 
 /** Who holds a personal API token (`cht_…`) made in Chancela for this app, or null. */
 export async function resolveApiToken(ctx: Ctx, token: string): Promise<Identity | null> {
+  await ensureSchema(ctx);
   const { status, data } = await call(ctx, "POST", "/tokens/resolve", { token });
   if (status !== 200) throw new ChancelaError("UNAVAILABLE", `status ${status}`);
   return data.valid === true ? identity(data) : null;
@@ -179,8 +193,8 @@ export async function resolveApiToken(ctx: Ctx, token: string): Promise<Identity
 const MAX_PAGES = 20; // 2,000 users: far below the 50 outbound calls a request may make
 
 /**
- * Everyone in Chancela who can be put in charge of a task: active, and `administrador` or
- * with `tasks.complete`. `admin` tells the two apart on the screen.
+ * Everyone in Chancela who can be put in charge of a task: active, and an administrator of
+ * Chancela or with `writeAll`. `admin` tells the two apart on the screen.
  * Null when this app was not given the power "list users" there.
  */
 export async function listPeople(ctx: Ctx): Promise<{ email: string; admin: boolean }[] | null> {
@@ -192,7 +206,7 @@ export async function listPeople(ctx: Ctx): Promise<{ email: string; admin: bool
     if (status !== 200 || !Array.isArray(data.users)) throw new ChancelaError("UNAVAILABLE", `status ${status}`);
     for (const user of data.users as Record<string, unknown>[]) {
       const email = text(user?.email);
-      const can = canOf(user?.props);
+      const can = canOf(user?.admin, user?.props);
       if (email && can?.assignable && user.active === true) people.push({ email: email.toLowerCase(), admin: can.admin });
     }
     cursor = text(data.next_cursor);

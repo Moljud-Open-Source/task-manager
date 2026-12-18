@@ -1,25 +1,25 @@
 import type { Server } from "../deps/server.ts";
-import { ChancelaError, configProblems, resolveApiToken, resolveSession, type Can, type Identity, type Refusal, type Role, type Trouble } from "./chancela.ts";
+import { ChancelaError, configProblems, PROPS, resolveApiToken, resolveSession, type Can, type Identity, type Refusal, type Trouble } from "./chancela.ts";
 import type { Ctx } from "./http.ts";
 import { cookie, empty, fail, ownOrigin, sameOrigin } from "./http.ts";
 
 // Who is making a request. Nothing is stored here: the browser holds a token
 // that Chancela issued for this app (a cookie), a script holds a personal API
 // token made in Chancela (`Authorization: Bearer cht_…`), and either way
-// Chancela is asked on every request. Signing out there, being deactivated or
-// losing the `role` prop or a flag of this app takes effect at once.
+// Chancela is asked on every request. Signing out there, being deactivated, or
+// losing the administrator flag or a prop of this app takes effect at once.
 
 /**
  * The e-mail is the id of a person. `username` is the part before the @, used as the name on screen.
- * `role` is the prop in Chancela; `can` is what it and the flags of this app allow here.
+ * `admin` is whether Chancela says so; `can` is what that and the props of this app allow here.
  */
-export type User = { id: string; role: Role; username: string; email: string; can: Can };
+export type User = { id: string; admin: boolean; username: string; email: string; can: Can };
 
 /**
  * What a route asks of the person, besides seeing the board:
- * - read: nothing more (`tasks.readAll`, or any flag of this app);
- * - edit: `tasks.editAll`;
- * - admin: `administrador`.
+ * - read: nothing more (`readAll` or `writeAll`);
+ * - edit: `writeAll`;
+ * - admin: an administrator of Chancela.
  */
 export type Need = "read" | "edit" | "admin";
 
@@ -91,11 +91,10 @@ export function signedIn(ctx: Ctx, handler: Guarded, need: Need = "read") {
     }
     if (!who && apiToken !== null) return fail(401, "INVALID_TOKEN", "Token de API inválido, expirado ou revogado. Crie outro no seu perfil do Chancela.");
     if (!who) return fail(401, "NOT_SIGNED_IN", "Sua sessão terminou. Entre de novo.");
-    if (!who.role) return fail(403, "NO_ROLE", "Seu usuário não tem acesso a este sistema. Peça a um administrador do Chancela para definir a prop role e dar a este sistema permissão de leitura sobre ela.");
-    if (!who.can) return fail(403, "NO_ROLE", "Seu usuário não tem acesso a este sistema: falta uma permissão do Gerenciador de Tarefas (tasks.readAll, tasks.complete ou tasks.editAll). Peça a um administrador do Chancela.");
-    if (need === "admin" && !who.can.admin) return fail(403, "FORBIDDEN", "Só administradores podem fazer isso.");
-    if (need === "edit" && !who.can.edit) return fail(403, "FORBIDDEN", "O seu perfil não pode alterar tarefas: falta a permissão tasks.editAll.");
-    return handler(request, { id: who.email, role: who.role, username: nameOf(who.email), email: who.email, can: who.can }, params);
+    if (!who.can) return fail(403, "NO_ACCESS", `Seu usuário não tem acesso a este sistema: falta uma permissão deste app no Chancela (${PROPS.read} ou ${PROPS.write}). Peça a um administrador do Chancela.`);
+    if (need === "admin" && !who.can.admin) return fail(403, "FORBIDDEN", "Só administradores do Chancela podem fazer isso.");
+    if (need === "edit" && !who.can.edit) return fail(403, "FORBIDDEN", `O seu perfil não pode alterar tarefas: falta a permissão ${PROPS.write}.`);
+    return handler(request, { id: who.email, admin: who.admin, username: nameOf(who.email), email: who.email, can: who.can }, params);
   };
 }
 

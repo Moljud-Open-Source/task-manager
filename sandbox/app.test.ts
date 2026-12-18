@@ -1,6 +1,6 @@
 import type { Database, Databases, SqlParam } from "../deps/databases.ts";
 import type { App, Tests } from "../deps/testing.ts";
-import { canOf, roleOf } from "./chancela.ts";
+import { canOf } from "./chancela.ts";
 import { openDb } from "./db.ts";
 
 // The users come from Chancela, so every test answers this app's calls to it with a
@@ -15,7 +15,8 @@ const BIA = "bia@exemplo.com";
 type Json = Record<string, any>;
 type Sqlite = { exec(sql: string): void; prepare(sql: string): { all(...params: unknown[]): unknown[] } };
 type Fake = {
-  users: Map<string, { active: boolean; props: Json }>;
+  users: Map<string, { active: boolean; admin?: boolean; props: Json }>;
+  schemas: Json[]; // what the app sent to PUT /api/v1/schema
   sessions: Map<string, string>; // this app's cookie token -> e-mail
   codes: Map<string, string>; // one-time code -> e-mail
   apiTokens: Map<string, string>; // cht_… -> e-mail
@@ -33,8 +34,12 @@ function answer(fake: Fake, request: Request, body: Json | null): Response {
   if (request.headers.get("Authorization") !== `Bearer ${KEY}`) return Response.json({ error: { code: "unauthorized" } }, { status: 401 });
   const seen = (email: string | undefined) => {
     const user = email ? fake.users.get(email) : undefined;
-    return user?.active ? { valid: true, email, expires_at: Date.now() + 3_600_000, props: user.props } : null;
+    return user?.active ? { valid: true, email, expires_at: Date.now() + 3_600_000, admin: user.admin === true, root: false, props: user.props } : null;
   };
+  if (url.pathname === "/api/v1/schema" && request.method === "PUT") {
+    fake.schemas.push(body ?? {});
+    return Response.json({ ok: true, keys: Object.keys(body?.properties ?? {}).length, created: [], updated: [], unchanged: [], removed: [], dropped: 0 });
+  }
   if (url.pathname === "/api/v1/sessions/resolve") {
     const back = body?.return_url as string | undefined;
     if (back && fake.origins.length > 0 && !fake.origins.includes(new URL(back).origin)) return Response.json({ error: { code: "return_url_not_allowed" } }, { status: 422 });
@@ -57,19 +62,22 @@ function answer(fake: Fake, request: Request, body: Json | null): Response {
     const all = [...fake.users].sort(([a], [b]) => (a < b ? -1 : 1)).filter(([email]) => email > (url.searchParams.get("cursor") ?? ""));
     const page = all.slice(0, 2); // tiny pages, so paging is exercised
     return Response.json({
-      users: page.map(([email, user]) => ({ email, active: user.active, props: user.active ? user.props : {} })),
+      users: page.map(([email, user]) => ({ email, active: user.active, admin: user.admin === true, root: false, props: user.active ? user.props : {} })),
       next_cursor: all.length > 2 ? page[1][0] : null,
     });
   }
   return Response.json({ error: { code: "not_found" } }, { status: 404 });
 }
 
-const COMPLETE = { "tasks.complete": true };
+const READS = { readAll: true };
+const WRITES = { writeAll: true };
 const EVERYTHING = { edit: true, complete: true, assignable: true, admin: true };
+const WRITER = { edit: true, complete: true, assignable: true, admin: false };
+const READER = { edit: false, complete: false, assignable: false, admin: false };
 
-/** Adds the person to the stand-in and returns the cookie of a browser where they are signed in. */
-function signIn(fake: Fake, email: string, role?: string, flags: Json = {}): string {
-  fake.users.set(email, { active: true, props: role === undefined ? { ...flags } : { role, ...flags } });
+/** Adds the person to the stand-in (an administrator of Chancela, or with this app's props) and returns the cookie of a browser where they are signed in. */
+function signIn(fake: Fake, email: string, access: "admin" | Json = {}): string {
+  fake.users.set(email, access === "admin" ? { active: true, admin: true, props: {} } : { active: true, props: { ...access } });
   const token = `session-token-of-${email.split("@")[0]}-0000`;
   fake.sessions.set(token, email);
   return `chancela_app_session=${token}`;
@@ -78,7 +86,7 @@ function signIn(fake: Fake, email: string, role?: string, flags: Json = {}): str
 export default function ({ test, assert }: Tests) {
   /** A test with the two secrets set and the stand-in answering as Chancela. */
   function chancela(name: string, run: (app: App, fake: Fake) => Promise<void>, withSecrets: Record<string, string> = secrets) {
-    const fake: Fake = { users: new Map(), sessions: new Map(), codes: new Map(), apiTokens: new Map(), canList: true, origins: [], down: false, calls: [] };
+    const fake: Fake = { users: new Map(), schemas: [], sessions: new Map(), codes: new Map(), apiTokens: new Map(), canList: true, origins: [], down: false, calls: [] };
     test(name, { secrets: withSecrets, http: async (request) => answer(fake, request, request.method === "GET" ? null : ((await request.json().catch(() => null)) as Json | null)) },
       (app) => run(app, fake));
   }
@@ -87,38 +95,39 @@ export default function ({ test, assert }: Tests) {
   const get = async (app: App, path: string, cookie: string) => (await (await app.fetch(path, { headers: { Cookie: cookie } })).json()) as Json;
   const cookiesOf = (response: Response) => response.headers.getSetCookie().map((line) => line.split(";")[0]);
 
-  test("only the prop role, with a value of Moljud's schema, is a role", () => {
-    assert.equal(["administrador", "funcionario", "visitante"].map((role) => roleOf({ role })), ["administrador", "funcionario", "visitante"]);
-    for (const props of [{}, { role: "aprovador" }, { role: "admin" }, { role: "administrator" }, { role: "user" }, { role: "Administrador" }, { role: ["funcionario"] }, { role: "constructor" }, { role: "toString" }, null, "funcionario", { other: "funcionario" }]) {
-      assert.equal(roleOf(props), null, JSON.stringify(props));
+  test("an administrator of Chancela may do everything, whatever the props; the others only what this app's props give", () => {
+    for (const props of [{}, { ...READS, ...WRITES }, { readAll: false, writeAll: false }, null]) {
+      assert.equal(canOf(true, props), EVERYTHING, JSON.stringify(props));
     }
+    assert.equal(canOf(false, {}), null, "without a prop, no access");
+    assert.equal(canOf(false, READS), READER, "readAll only sees");
+    assert.equal(canOf(false, WRITES), WRITER, "writeAll alters tasks and may be in charge");
+    assert.equal(canOf(false, { ...READS, ...WRITES }), WRITER);
+    assert.equal(canOf(false, { ...READS, writeAll: false }), READER);
+    // Only the boolean true grants, for the props and for `admin` alike.
+    for (const props of [
+      { readAll: false }, { readAll: "true" }, { writeAll: 1 }, { writeAll: "yes" }, { readAll: null },
+      { tasks: { readAll: true } }, { ReadAll: true }, { "tasks.readAll": true }, { "tasks.editAll": true }, { "tasks.complete": true }, { role: "administrador" }, { admin: true },
+    ]) assert.equal(canOf(false, props), null, JSON.stringify(props));
+    for (const admin of ["true", 1, "admin", {}, null, undefined]) assert.equal(canOf(admin, WRITES), WRITER, `admin: ${JSON.stringify(admin)}`);
+    for (const props of [null, "writeAll", ["writeAll"], 7]) assert.equal(canOf(false, props), null, JSON.stringify(props));
   });
 
-  test("an administrador may do everything, whatever the flags; the others only what the flags of tasks give", () => {
-    const all = { "tasks.readAll": true, "tasks.editAll": true, "tasks.complete": true };
-    for (const flags of [{}, all, { "tasks.readAll": false, "tasks.editAll": false, "tasks.complete": false }]) {
-      assert.equal(canOf({ role: "administrador", ...flags }), EVERYTHING, JSON.stringify(flags));
-    }
-    for (const role of ["funcionario", "visitante"]) {
-      assert.equal(canOf({ role }), null, `${role} without flags does not get in`);
-      assert.equal(canOf({ role, "tasks.readAll": true }), { edit: false, complete: false, assignable: false, admin: false }, `${role}: readAll only sees`);
-      assert.equal(canOf({ role, "tasks.complete": true }), { edit: false, complete: true, assignable: true, admin: false }, `${role}: complete alone also reads`);
-      assert.equal(canOf({ role, "tasks.editAll": true }), { edit: true, complete: true, assignable: false, admin: false }, `${role}: editAll alone also reads and completes, but is not in charge`);
-      assert.equal(canOf({ role, ...all }), { edit: true, complete: true, assignable: true, admin: false }, `${role}: no flag makes an administrador`);
-      // Only the boolean true grants, and only a flag of this app.
-      for (const flags of [
-        { "plataform.readAll": true }, { "finance.editAll": true }, { "hub.readAll": true }, { "hml-plataform.editAll": true },
-        { "tasks.readAll": false }, { "tasks.readAll": "true" }, { "tasks.editAll": 1 }, { "tasks.complete": "yes" }, { "tasks.readAll": null },
-        { tasks: { readAll: true } }, { "tasks.ReadAll": true }, { "tasks.admin": true }, { "Tasks.readAll": true },
-      ]) assert.equal(canOf({ role, ...flags }), null, `${role}: ${JSON.stringify(flags)}`);
-    }
-    for (const props of [{ "tasks.editAll": true }, { role: "aprovador", "tasks.editAll": true }, { role: "dono", ...all }, null]) {
-      assert.equal(canOf(props), null, `no valid role: ${JSON.stringify(props)}`);
+  chancela("the app sends its schema to Chancela once, before the first question about a person", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
+    assert.equal((await app.fetch("/api/board", { headers: { Cookie: ana } })).status, 200);
+    assert.equal((await app.fetch("/api/board", { headers: { Cookie: ana } })).status, 200);
+    assert(fake.calls.filter((call) => call === "PUT /api/v1/schema").length <= 1, "at most once per instance");
+    if (fake.schemas.length > 0) {
+      const [schema] = fake.schemas;
+      assert.equal(Object.keys(schema.properties).sort(), ["readAll", "writeAll"]);
+      for (const key of ["readAll", "writeAll"]) assert.equal([schema.properties[key].type, schema.properties[key].default], ["boolean", false], key);
+      assert(fake.calls.indexOf("PUT /api/v1/schema") < fake.calls.indexOf("POST /api/v1/sessions/resolve"), "the schema goes first");
     }
   });
 
   chancela("the front page sends a signed-out person to Chancela and takes them back in with the code", async (app, fake) => {
-    fake.users.set(ANA, { active: true, props: { role: "administrador" } });
+    fake.users.set(ANA, { active: true, admin: true, props: {} });
 
     const first = await app.fetch("/");
     assert.equal(first.status, 302);
@@ -141,7 +150,7 @@ export default function ({ test, assert }: Tests) {
     assert.equal(board.status, 200);
     assert((await board.text()).includes("/assets/app.js"));
     assert((board.headers.get("Content-Security-Policy") ?? "").includes("frame-ancestors 'none'"));
-    assert.equal((await get(app, "/api/board", session)).me, { id: ANA, role: "administrador", username: "ana", email: ANA, can: EVERYTHING });
+    assert.equal((await get(app, "/api/board", session)).me, { id: ANA, admin: true, username: "ana", email: ANA, can: EVERYTHING });
 
     // A code that reaches another browser (no matching state) is not traded: that person signs in as themselves.
     fake.codes.set("one-time-code-1111111111", ANA);
@@ -162,8 +171,8 @@ export default function ({ test, assert }: Tests) {
     for (const gone of ["/login", "/setup", "/convite", "/admin-invite"]) assert.equal((await app.fetch(gone)).status, 404, gone);
   });
 
-  chancela("access follows Chancela at once: signed out, deactivated or without a valid role", async (app, fake) => {
-    const ana = signIn(fake, ANA, "administrador");
+  chancela("access follows Chancela at once: signed out, deactivated or without a prop", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
     assert.equal((await app.fetch("/api/board", { headers: { Cookie: ana } })).status, 200);
     assert.equal((await app.fetch("/api/board")).status, 401);
     assert.equal((await post(app, "/api/cards", { title: "x" })).status, 401);
@@ -171,33 +180,23 @@ export default function ({ test, assert }: Tests) {
     assert.equal(foreign.status, 403);
 
     // Demoted in Chancela: the very next request is a common user.
-    fake.users.get(ANA)!.props = { role: "funcionario", ...COMPLETE };
-    assert.equal((await get(app, "/api/board", ana)).me.role, "funcionario");
+    fake.users.get(ANA)!.admin = false;
+    fake.users.get(ANA)!.props = { ...WRITES };
+    assert.equal((await get(app, "/api/board", ana)).me.admin, false);
     assert.equal((await post(app, "/api/columns", { name: "X" }, ana)).status, 403);
 
-    // A valid role, but no flag of this app: no access, and the front page names the flags.
-    for (const props of [{ role: "funcionario" }, { role: "visitante", "plataform.readAll": true, "finance.editAll": true }, { role: "visitante", "tasks.readAll": "true" }]) {
+    // No prop of this app: no access, and the front page names the props instead of looping.
+    for (const props of [{}, { role: "administrador", "tasks.editAll": true, "plataform.readAll": true }, { readAll: "true", writeAll: 1 }, { readAll: false }]) {
       fake.users.get(ANA)!.props = props;
       const refused = await app.fetch("/api/board", { headers: { Cookie: ana } });
-      assert.equal([refused.status, ((await refused.json()) as Json).error.code], [403, "NO_ROLE"], JSON.stringify(props));
+      assert.equal([refused.status, ((await refused.json()) as Json).error.code], [403, "NO_ACCESS"], JSON.stringify(props));
       const page = await app.fetch("/", { headers: { Cookie: ana } });
       assert.equal(page.status, 403);
       const html = await page.text();
-      assert(html.includes(ANA) && html.includes("<code>tasks.readAll</code>") && !html.includes("app.js"));
+      assert(html.includes(ANA) && html.includes("<code>readAll</code>") && html.includes("<code>writeAll</code>") && !html.includes("app.js"));
     }
 
-    // No valid role: no access, and the front page says why instead of looping.
-    for (const props of [{}, { role: "manager" }, { role: "aprovador", "tasks.editAll": true }]) {
-      fake.users.get(ANA)!.props = props;
-      const refused = await app.fetch("/api/board", { headers: { Cookie: ana } });
-      assert.equal([refused.status, ((await refused.json()) as Json).error.code], [403, "NO_ROLE"]);
-      const page = await app.fetch("/", { headers: { Cookie: ana } });
-      assert.equal(page.status, 403);
-      const html = await page.text();
-      assert(html.includes(ANA) && html.includes("<code>role</code>") && !html.includes("app.js"));
-    }
-
-    fake.users.get(ANA)!.props = { role: "funcionario", ...COMPLETE };
+    fake.users.get(ANA)!.props = { ...WRITES };
     fake.users.get(ANA)!.active = false;
     assert.equal((await app.fetch("/api/board", { headers: { Cookie: ana } })).status, 401);
     const again = await app.fetch("/", { headers: { Cookie: ana } });
@@ -208,7 +207,7 @@ export default function ({ test, assert }: Tests) {
     const page = await app.fetch("/");
     assert.equal(page.status, 503);
     const html = await page.text();
-    for (const expected of ["CHANCELA_URL", "CHANCELA_API_KEY", "<code>role</code>", "<code>administrador</code>", "<code>funcionario</code>", "<code>visitante</code>", "Listar usuários", "Variables and Secrets"]) {
+    for (const expected of ["CHANCELA_URL", "CHANCELA_API_KEY", "<code>readAll</code>", "<code>writeAll</code>", "Listar usuários", "Variables and Secrets"]) {
       assert(html.includes(expected), expected);
     }
     assert(/Sites deste app, escreva <code>https?:\/\/[^<]+<\/code>/.test(html), "it shows this app's own address to register");
@@ -230,7 +229,7 @@ export default function ({ test, assert }: Tests) {
     const html = await refused.text();
     assert(html.includes("<b>Motivo:</b> O Chancela recusou a credencial deste sistema"), "it names the credential as the reason");
     assert(!html.includes("recusou o endereço"), "and not the site");
-    const api = await app.fetch("/api/board", { headers: { Cookie: signIn(fake, ANA, "funcionario") } });
+    const api = await app.fetch("/api/board", { headers: { Cookie: signIn(fake, ANA, WRITES) } });
     const error = ((await api.json()) as Json).error;
     assert.equal([api.status, error.code], [503, "CHANCELA_REFUSED"]);
     assert(error.message.includes("recusou a credencial"));
@@ -250,7 +249,7 @@ export default function ({ test, assert }: Tests) {
     const down = await app.fetch("/");
     assert.equal(down.status, 503);
     assert((await down.text()).includes("Chancela fora do ar"));
-    const api = await app.fetch("/api/board", { headers: { Cookie: signIn(fake, ANA, "funcionario") } });
+    const api = await app.fetch("/api/board", { headers: { Cookie: signIn(fake, ANA, WRITES) } });
     assert.equal([api.status, ((await api.json()) as Json).error.code], [503, "CHANCELA_UNAVAILABLE"]);
   });
 
@@ -263,7 +262,7 @@ export default function ({ test, assert }: Tests) {
     assert(first.headers.getSetCookie()[0].endsWith("; Secure"), "the public address is https");
 
     // The browser sends the public address as Origin; the address the server sees is no longer accepted.
-    const ana = signIn(fake, ANA, "administrador");
+    const ana = signIn(fake, ANA, "admin");
     const send = (origin: string) => app.fetch("/api/cards", { method: "POST", headers: { Cookie: ana, Origin: origin }, body: JSON.stringify({ title: "x" }) });
     assert.equal((await send("https://tasks.exemplo.com")).status, 201);
     assert.equal((await send("https://evil.example")).status, 403);
@@ -282,15 +281,15 @@ export default function ({ test, assert }: Tests) {
   }, { ...secrets, PUBLIC_ORIGIN: "https://tasks.exemplo.com/quadro" });
 
   chancela("API mode: a personal token made in Chancela acts as its owner", async (app, fake) => {
-    const cookie = signIn(fake, ANA, "administrador");
-    signIn(fake, BIA, "funcionario", COMPLETE);
+    const cookie = signIn(fake, ANA, "admin");
+    signIn(fake, BIA, WRITES);
     const admin = `cht_${"a".repeat(43)}`, basic = `cht_${"b".repeat(43)}`;
     fake.apiTokens.set(admin, ANA).set(basic, BIA);
     const call = (token: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
       app.fetch(path, { method, headers: { Authorization: `Bearer ${token}`, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 
-    assert.equal(((await (await call(basic, "GET", "/api/board")).json()) as Json).me, { id: BIA, role: "funcionario", username: "bia", email: BIA, can: { edit: false, complete: true, assignable: true, admin: false } });
-    assert.equal((await call(basic, "POST", "/api/cards", { title: "Pela API" })).status, 403, "the token has its owner's role");
+    assert.equal(((await (await call(basic, "GET", "/api/board")).json()) as Json).me, { id: BIA, admin: false, username: "bia", email: BIA, can: WRITER });
+    assert.equal((await call(basic, "POST", "/api/columns", { name: "Pela API" })).status, 403, "the token has its owner's permissions");
     const made = await call(admin, "POST", "/api/cards", { title: "Pela API", ownerId: BIA });
     assert.equal(made.status, 201);
     const { card } = (await made.json()) as Json;
@@ -311,17 +310,17 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await call(admin, "GET", "/api/board")).status, 401);
   });
 
-  chancela("the people who can be put in charge are the administradores and who has tasks.complete", async (app, fake) => {
-    const ana = signIn(fake, ANA, "administrador");
-    signIn(fake, BIA, "funcionario", COMPLETE);
-    fake.users.set("caio@exemplo.com", { active: true, props: {} }); // no role: not a person here
-    fake.users.set("dani@exemplo.com", { active: false, props: { role: "funcionario", ...COMPLETE } });
-    fake.users.set("edu@exemplo.com", { active: true, props: { role: "funcionario", ...COMPLETE } });
-    fake.users.set("fabi@exemplo.com", { active: true, props: { role: "visitante", "tasks.readAll": true } }); // only sees the board: cannot be in charge
-    fake.users.set("gil@exemplo.com", { active: true, props: { role: "aprovador", ...COMPLETE } }); // no valid role
-    fake.users.set("hugo@exemplo.com", { active: true, props: { role: "funcionario", "tasks.editAll": true } }); // edits, but is not in charge
-    fake.users.set("ivo@exemplo.com", { active: true, props: { role: "funcionario" } }); // no flag: no access
-    fake.users.set("joana@exemplo.com", { active: true, props: { role: "visitante", "tasks.complete": "true" } }); // not a boolean
+  chancela("the people who can be put in charge are the administrators of Chancela and who has writeAll", async (app, fake) => {
+    const ana = signIn(fake, ANA, "admin");
+    signIn(fake, BIA, WRITES);
+    fake.users.set("caio@exemplo.com", { active: true, props: {} }); // no prop: not a person here
+    fake.users.set("dani@exemplo.com", { active: false, props: { ...WRITES } });
+    fake.users.set("edu@exemplo.com", { active: true, props: { ...WRITES } });
+    fake.users.set("fabi@exemplo.com", { active: true, props: { ...READS } }); // only sees the board: cannot be in charge
+    fake.users.set("gil@exemplo.com", { active: true, props: { role: "administrador", "tasks.complete": true } }); // the old props mean nothing
+    fake.users.set("hugo@exemplo.com", { active: false, admin: true, props: {} }); // a deactivated administrator
+    fake.users.set("ivo@exemplo.com", { active: true, props: { readAll: false, writeAll: false } });
+    fake.users.set("joana@exemplo.com", { active: true, props: { writeAll: "true" } }); // not a boolean
 
     const board = await get(app, "/api/board", ana);
     assert.equal(board.chancela, { url: URL_, listed: true });
@@ -357,8 +356,8 @@ export default function ({ test, assert }: Tests) {
 
   chancela("without the power to list users, the board knows only who has opened it", async (app, fake) => {
     fake.canList = false;
-    const ana = signIn(fake, ANA, "administrador");
-    const bia = signIn(fake, BIA, "funcionario", COMPLETE);
+    const ana = signIn(fake, ANA, "admin");
+    const bia = signIn(fake, BIA, WRITES);
     let board = await get(app, "/api/board", ana);
     assert.equal([board.chancela.listed, board.people.map((p: Json) => p.id)], [false, [ANA]]);
     assert.equal((await post(app, "/api/cards", { title: "x", ownerId: BIA }, ana)).status, 422);
@@ -369,8 +368,8 @@ export default function ({ test, assert }: Tests) {
   });
 
   chancela("administrators do everything on tasks and columns", async (app, fake) => {
-    const admin = signIn(fake, ANA, "administrador");
-    signIn(fake, BIA, "funcionario", COMPLETE);
+    const admin = signIn(fake, ANA, "admin");
+    signIn(fake, BIA, WRITES);
     const user = { id: BIA }, ana = { id: ANA };
 
     const created = await post(app, "/api/cards", { title: "Revisar contrato", prio: "alta", ownerId: user.id }, admin);
@@ -390,7 +389,7 @@ export default function ({ test, assert }: Tests) {
     const many = (await (await post(app, `/api/cards/${card.id}`, { ownerIds: [user.id, ana.id] }, admin, "PATCH")).json()) as Json;
     assert.equal([many.card.ownerIds, many.card.ownerId], [[user.id, ana.id], user.id]);
     assert.equal((await post(app, `/api/cards/${card.id}`, { ownerIds: ["nobody@exemplo.com"] }, admin, "PATCH")).status, 422);
-    fake.users.set("caio@exemplo.com", { active: true, props: { role: "funcionario", ...COMPLETE } });
+    fake.users.set("caio@exemplo.com", { active: true, props: { ...WRITES } });
     assert.equal((await post(app, `/api/cards/${card.id}`, { ownerIds: ["Caio@Exemplo.com"] }, admin, "PATCH")).status, 200, "someone new in Chancela can be put in charge at once");
     await post(app, `/api/cards/${card.id}`, { ownerIds: [user.id, ana.id] }, admin, "PATCH");
     const none = (await (await post(app, `/api/cards/${card.id}`, { ownerIds: [] }, admin, "PATCH")).json()) as Json;
@@ -414,12 +413,12 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await get(app, "/api/board", admin)).cards.length, 1);
   });
 
-  chancela("each flag of tasks gives only what is its own; without one, nobody gets in", async (app, fake) => {
-    const admin = signIn(fake, ANA, "administrador");
+  chancela("readAll only sees, writeAll alters tasks; without one of them nobody gets in; only administrators of Chancela manage", async (app, fake) => {
+    const admin = signIn(fake, ANA, "admin");
     const { card } = (await (await post(app, "/api/cards", { title: "Revisar contrato" }, admin)).json()) as Json;
     const forbidden = async (response: Response, why: string) => assert.equal([response.status, ((await response.json()) as Json).error.code], [403, "FORBIDDEN"], why);
     const patch = (cookie: string, body: unknown) => post(app, `/api/cards/${card.id}`, body, cookie, "PATCH");
-    // What only tasks.editAll (and administrador) may do.
+    // What writeAll (and an administrator) may do.
     const edits = (cookie: string): [string, () => Promise<Response>][] => [
       ["create", () => post(app, "/api/cards", { title: "x" }, cookie)],
       ["edit", () => patch(cookie, { title: "Outro título" })],
@@ -430,7 +429,7 @@ export default function ({ test, assert }: Tests) {
       ["duplicate", () => post(app, `/api/cards/${card.id}/duplicate`, undefined, cookie)],
       ["archive done", () => post(app, "/api/archive-done", undefined, cookie)],
     ];
-    // What only an administrador may do.
+    // What only an administrator of Chancela may do.
     const adminOnly = (cookie: string): [string, () => Promise<Response>][] => [
       ["delete", () => post(app, `/api/cards/${card.id}`, undefined, cookie, "DELETE")],
       ["new column", () => post(app, "/api/columns", { name: "Bloqueado" }, cookie)],
@@ -445,72 +444,57 @@ export default function ({ test, assert }: Tests) {
       assert.equal((await app.fetch("/api/export", { headers: { Cookie: cookie } })).status, 200, why);
     };
 
-    for (const role of ["funcionario", "visitante"]) {
-      // tasks.readAll: sees the board, changes nothing, and is not someone to put in charge.
-      const reader = signIn(fake, "vera@exemplo.com", role, { "tasks.readAll": true });
-      await reads(reader, `${role} readAll`);
-      assert.equal((await get(app, "/api/board", reader)).me.can, { edit: false, complete: false, assignable: false, admin: false });
-      for (const [why, run] of [...edits(reader), ...adminOnly(reader)]) await forbidden(await run(), `${role} readAll: ${why}`);
-      await forbidden(await patch(reader, { col: "done" }), `${role} readAll: complete`);
-      assert.equal((await post(app, `/api/cards/${card.id}`, { ownerIds: ["vera@exemplo.com"] }, admin, "PATCH")).status, 422, `${role} readAll: not in charge`);
+    // readAll: sees the board, changes nothing, and is not someone to put in charge.
+    const reader = signIn(fake, "vera@exemplo.com", READS);
+    await reads(reader, "readAll");
+    assert.equal((await get(app, "/api/board", reader)).me.can, READER);
+    for (const [why, run] of [...edits(reader), ...adminOnly(reader)]) await forbidden(await run(), `readAll: ${why}`);
+    await forbidden(await patch(reader, { col: "done" }), "readAll: complete");
+    assert.equal((await post(app, `/api/cards/${card.id}`, { ownerIds: ["vera@exemplo.com"] }, admin, "PATCH")).status, 422, "readAll: not in charge");
 
-      // tasks.complete alone: also reads, completes and may be in charge; it does not create, edit or move.
-      const completer = signIn(fake, "caio@exemplo.com", role, { "tasks.complete": true });
-      await reads(completer, `${role} complete`);
-      for (const [why, run] of [...edits(completer), ...adminOnly(completer)]) await forbidden(await run(), `${role} complete: ${why}`);
-      assert.equal((await post(app, `/api/cards/${card.id}`, { ownerIds: ["caio@exemplo.com"] }, admin, "PATCH")).status, 200, `${role} complete: may be in charge`);
-      const done = await patch(completer, { col: "done" });
-      assert.equal(done.status, 200);
-      assert(((await done.json()) as Json).card.doneAt > 0);
-      await forbidden(await patch(completer, { col: "todo" }), `${role} complete: reopen`);
-      const log = (await get(app, `/api/cards/${card.id}/log`, completer)).log as Json[];
-      assert.equal([log[0].m, log[0].by], ['moveu para "Concluído"', "caio"]);
-      assert.equal((await post(app, `/api/cards/${card.id}`, { col: "todo", ownerIds: [] }, admin, "PATCH")).status, 200);
+    // writeAll: reads, may be in charge, completes and does every edit, but deletes nothing, touches no column, imports nothing.
+    const writer = signIn(fake, "edu@exemplo.com", WRITES);
+    await reads(writer, "writeAll");
+    assert.equal((await get(app, "/api/board", writer)).me.can, WRITER);
+    for (const [why, run] of adminOnly(writer)) await forbidden(await run(), `writeAll: ${why}`);
+    assert.equal((await post(app, `/api/cards/${card.id}`, { ownerIds: ["edu@exemplo.com"] }, admin, "PATCH")).status, 200, "writeAll: may be in charge");
+    const done = await patch(writer, { col: "done" });
+    assert.equal(done.status, 200);
+    assert(((await done.json()) as Json).card.doneAt > 0);
+    const log = (await get(app, `/api/cards/${card.id}/log`, writer)).log as Json[];
+    assert.equal([log[0].m, log[0].by], ['moveu para "Concluído"', "edu"]);
+    const made = (await (await post(app, "/api/cards", { title: "Nova", ownerIds: ["edu@exemplo.com"] }, writer)).json()) as Json;
+    assert.equal([made.card.title, made.card.ownerIds], ["Nova", ["edu@exemplo.com"]]);
+    for (const body of [{ title: "Outro título" }, { col: "doing" }, { col: "done" }, { col: "todo", title: "Revisar contrato" }]) {
+      assert.equal((await patch(writer, body)).status, 200, `writeAll: ${JSON.stringify(body)}`);
+    }
+    assert.equal((await post(app, `/api/cards/${card.id}/comments`, { text: "Oi" }, writer)).status, 201);
+    assert.equal((await post(app, `/api/cards/${card.id}/archive`, { archived: true }, writer)).status, 200);
+    assert.equal((await post(app, `/api/cards/${card.id}/archive`, { archived: false }, writer)).status, 200);
+    const copy = (await (await post(app, `/api/cards/${made.card.id}/duplicate`, undefined, writer)).json()) as Json;
+    assert.equal(copy.card.title, "Nova (cópia)");
+    assert.equal((await post(app, "/api/archive-done", undefined, writer)).status, 200);
+    for (const id of [made.card.id, copy.card.id]) assert.equal((await post(app, `/api/cards/${id}`, undefined, admin, "DELETE")).status, 200);
 
-      // tasks.editAll alone: also reads and does every edit, but deletes nothing, touches no column, imports nothing.
-      const editor = signIn(fake, "edu@exemplo.com", role, { "tasks.editAll": true });
-      await reads(editor, `${role} editAll`);
-      for (const [why, run] of adminOnly(editor)) await forbidden(await run(), `${role} editAll: ${why}`);
-      assert.equal((await post(app, `/api/cards/${card.id}`, { ownerIds: ["edu@exemplo.com"] }, admin, "PATCH")).status, 422, `${role} editAll alone: not in charge`);
-      const made = (await (await post(app, "/api/cards", { title: "Nova", ownerIds: ["caio@exemplo.com"] }, editor)).json()) as Json;
-      assert.equal([made.card.title, made.card.ownerIds], ["Nova", ["caio@exemplo.com"]]);
-      for (const body of [{ title: "Outro título" }, { col: "doing" }, { col: "done" }, { col: "todo", title: "Revisar contrato" }]) {
-        assert.equal((await patch(editor, body)).status, 200, `${role} editAll: ${JSON.stringify(body)}`);
-      }
-      assert.equal((await post(app, `/api/cards/${card.id}/comments`, { text: "Oi" }, editor)).status, 201);
-      assert.equal((await post(app, `/api/cards/${card.id}/archive`, { archived: true }, editor)).status, 200);
-      assert.equal((await post(app, `/api/cards/${card.id}/archive`, { archived: false }, editor)).status, 200);
-      const copy = (await (await post(app, `/api/cards/${made.card.id}/duplicate`, undefined, editor)).json()) as Json;
-      assert.equal(copy.card.title, "Nova (cópia)");
-      assert.equal((await post(app, "/api/archive-done", undefined, editor)).status, 200);
-      for (const id of [made.card.id, copy.card.id]) assert.equal((await post(app, `/api/cards/${id}`, undefined, admin, "DELETE")).status, 200);
-
-      // No flag of tasks, a flag of another app, or a flag that is not the boolean true: no access at all.
-      for (const flags of [{}, { "plataform.readAll": true }, { "finance.editAll": true, "hub.readAll": true }, { "tasks.readAll": false }, { "tasks.readAll": "true" }, { "tasks.editAll": 1 }, { "tasks.complete": "true" }]) {
-        const nobody = signIn(fake, "zeca@exemplo.com", role, flags);
-        for (const [why, run] of [["board", () => app.fetch("/api/board", { headers: { Cookie: nobody } })], ["export", () => app.fetch("/api/export", { headers: { Cookie: nobody } })], ...edits(nobody), ...adminOnly(nobody)] as [string, () => Promise<Response>][]) {
-          const refused = await run();
-          assert.equal([refused.status, ((await refused.json()) as Json).error.code], [403, "NO_ROLE"], `${role} ${JSON.stringify(flags)}: ${why}`);
-        }
+    // No prop of this app, the old props, or a prop that is not the boolean true: no access at all.
+    for (const props of [{}, { "tasks.readAll": true, "tasks.editAll": true, "tasks.complete": true, role: "administrador" }, { readAll: false }, { readAll: "true" }, { writeAll: 1 }]) {
+      const nobody = signIn(fake, "zeca@exemplo.com", props);
+      for (const [why, run] of [["board", () => app.fetch("/api/board", { headers: { Cookie: nobody } })], ["export", () => app.fetch("/api/export", { headers: { Cookie: nobody } })], ...edits(nobody), ...adminOnly(nobody)] as [string, () => Promise<Response>][]) {
+        const refused = await run();
+        assert.equal([refused.status, ((await refused.json()) as Json).error.code], [403, "NO_ACCESS"], `${JSON.stringify(props)}: ${why}`);
       }
     }
 
-    // No role, the old aprovador or an unknown role: no access, whatever the flags.
-    for (const props of [{ "tasks.editAll": true }, { role: "aprovador", "tasks.editAll": true, "tasks.complete": true }, { role: "chefe", "tasks.readAll": true }]) {
-      fake.users.set("zeca@exemplo.com", { active: true, props });
-      const refused = await app.fetch("/api/board", { headers: { Cookie: signIn(fake, "zeca@exemplo.com", undefined, props) } });
-      assert.equal([refused.status, ((await refused.json()) as Json).error.code], [403, "NO_ROLE"], JSON.stringify(props));
-    }
-
-    // An administrador with every flag off still does everything.
-    const boss = signIn(fake, "rui@exemplo.com", "administrador", { "tasks.readAll": false, "tasks.editAll": false, "tasks.complete": false });
+    // An administrator of Chancela with both props off still does everything.
+    const boss = signIn(fake, "rui@exemplo.com", "admin");
+    fake.users.get("rui@exemplo.com")!.props = { readAll: false, writeAll: false };
     assert.equal((await get(app, "/api/board", boss)).me.can, EVERYTHING);
     assert.equal((await post(app, "/api/columns", { name: "Bloqueado" }, boss)).status, 201);
     assert.equal((await post(app, `/api/cards/${card.id}`, undefined, boss, "DELETE")).status, 200);
   });
 
   chancela("the last column is done, and edits by two people do not overwrite each other", async (app, fake) => {
-    const cookie = signIn(fake, ANA, "administrador");
+    const cookie = signIn(fake, ANA, "admin");
     const patch = (id: string, body: unknown) => post(app, `/api/cards/${id}`, body, cookie, "PATCH");
     const { card } = (await (await post(app, "/api/cards", { title: "Tarefa", checklist: [{ text: "a", done: true }, { text: "b" }] }, cookie)).json()) as Json;
 
@@ -550,8 +534,8 @@ export default function ({ test, assert }: Tests) {
 
   // The move from accounts kept here to people from Chancela, on a database that already has data.
   chancela("the board is exported as JSON and imported back as new tasks", async (app, fake) => {
-    const ana = signIn(fake, ANA, "administrador");
-    const bia = signIn(fake, BIA, "funcionario", COMPLETE);
+    const ana = signIn(fake, ANA, "admin");
+    const bia = signIn(fake, BIA, WRITES);
     await get(app, "/api/board", bia);
     const made = (await (await post(app, "/api/cards", { title: "Contrato", desc: "Revisar", col: "review", prio: "alta", due: "2030-01-31", tema: "Jurídico", ownerIds: [BIA], checklist: [{ text: "Ler", done: true }] }, ana)).json()) as Json;
     await post(app, `/api/cards/${made.card.id}/comments`, { text: "Urgente" }, ana);

@@ -10,9 +10,8 @@ import { pageRoutes } from "./pages.ts";
  * Moljud Control: the team's task board.
  *
  * It keeps no users of its own. People sign in at Chancela, the organization's user
- * directory, and props there decide what they may do here: `role` (administrador,
- * funcionario, visitante) and the flags of this app (`tasks.readAll`, `tasks.editAll`,
- * `tasks.complete`). How to set it up is in LEIAME.md.
+ * directory. Its administrators may do everything here; everyone else only what this
+ * app's props in Chancela give them: `readAll` and `writeAll`. How to set it up is in LEIAME.md.
  *
  *   chancela.ts     the only file that talks to Chancela
  *   auth.ts         who is making a request (cookie or API token)

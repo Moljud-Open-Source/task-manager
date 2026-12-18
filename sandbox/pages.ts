@@ -1,6 +1,6 @@
 import type { Server } from "../deps/server.ts";
 import { clearCookie, REFUSALS, SESSION_COOKIE, sessionToken } from "./auth.ts";
-import { ChancelaError, chancelaUrl, configProblems, resolveSession, type Refusal, type Session } from "./chancela.ts";
+import { ChancelaError, chancelaUrl, configProblems, PROPS, resolveSession, type Refusal, type Session } from "./chancela.ts";
 import type { Ctx } from "./http.ts";
 import { cookie, escape, ownOrigin, page, redirect } from "./http.ts";
 import { randomToken, safeEqual } from "./ids.ts";
@@ -58,9 +58,9 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
   const missing = configProblems(ctx);
   // What to do about each refusal. The sentence before it (REFUSALS) says what was refused.
   const fix: Record<Refusal, string> = {
-    CREDENTIAL: `No Chancela, abra o app, gere uma credencial nova e salve-a em <code>CHANCELA_API_KEY</code> (passos 2 e 4). Confira também se <code>CHANCELA_URL</code> aponta para o Chancela certo.`,
-    SITE: `O endereço recusado foi <code>${escape(origin)}</code>. No Chancela, abra o app e escreva esse endereço em <b>Sites deste app</b> (passo 2). Se esse não é o endereço que as pessoas abrem no navegador, cadastre o endereço certo em <code>PUBLIC_ORIGIN</code> (passo 4).`,
-    NO_SITE: `No Chancela, abra o app e escreva <code>${escape(origin)}</code> em <b>Sites deste app</b> (passo 2). O resto da configuração está certo.`,
+    CREDENTIAL: `No Chancela, abra o app, gere uma credencial nova e salve-a em <code>CHANCELA_API_KEY</code> (passos 1 e 2). Confira também se <code>CHANCELA_URL</code> aponta para o Chancela certo.`,
+    SITE: `O endereço recusado foi <code>${escape(origin)}</code>. No Chancela, abra o app e escreva esse endereço em <b>Sites deste app</b> (passo 1). Se esse não é o endereço que as pessoas abrem no navegador, cadastre o endereço certo em <code>PUBLIC_ORIGIN</code> (passo 2).`,
+    NO_SITE: `No Chancela, abra o app e escreva <code>${escape(origin)}</code> em <b>Sites deste app</b> (passo 1). O resto da configuração está certo.`,
   };
   const why = missing.length > 0
     ? `<p class="note">Falta configurar: ${missing.map((name) => `<code>${escape(name)}</code>`).join(" e ")}.</p>`
@@ -68,23 +68,21 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
       ? `<p class="note"><b>Motivo:</b> ${escape(REFUSALS[refusal])}</p>\n<p class="note">${fix[refusal]}</p>`
       : "";
   return notice("Configurar o login pelo Chancela", `${why}
-<p class="note">Os usuários deste sistema vêm do Chancela. Quem administra o Chancela faz os passos 1 a 3; quem publica este sistema faz o passo 4.</p>
+<p class="note">Os usuários deste sistema vêm do Chancela. Quem administra o Chancela faz os passos 1 e 3; quem publica este sistema faz o passo 2.</p>
 <ol class="steps">
-<li><b>No Chancela, em Schema → Import JSON</b>, importe o schema dos usuários internos da Moljud: ele traz a chave <code>role</code> (<code>administrador</code>, <code>funcionario</code> ou <code>visitante</code>) e as permissões deste sistema, <code>tasks.readAll</code>, <code>tasks.editAll</code> e <code>tasks.complete</code>. (Só na primeira vez.)</li>
-<li><b>Em Apps → Criar app</b>, dê o nome “Moljud Control” e copie a credencial <code>chk_…</code>, que aparece uma única vez. Depois, no app:
+<li><b>No Chancela, em Apps → Criar app</b>, dê o nome “Moljud Control” e copie a credencial <code>chk_…</code>, que aparece uma única vez. Depois, no app:
   <ul>
-  <li>marque <b>Ler</b> em <code>role</code>, <code>tasks.readAll</code>, <code>tasks.editAll</code> e <code>tasks.complete</code>, e só nelas (não marque Escrever);</li>
-  <li>em Poderes extras, marque <b>Listar usuários</b>;</li>
+  <li>em Poderes, marque só <b>Listar usuários</b>;</li>
   <li>em Sites deste app, escreva <code>${escape(origin)}</code>;</li>
   <li>marque <b>Permitir tokens de API pessoais</b>, se alguém for usar o modo API.</li>
   </ul></li>
-<li><b>Em Usuários</b>, defina o <code>role</code> de cada pessoa. <code>administrador</code> faz tudo. <code>funcionario</code> e <code>visitante</code> só fazem o que as permissões marcadas dão: <code>tasks.readAll</code> vê o quadro; <code>tasks.complete</code> também conclui tarefas e pode ser responsável por uma; <code>tasks.editAll</code> também cria, edita, move, conclui, comenta, arquiva e duplica. Sem nenhuma delas, ou sem um <code>role</code> válido, a pessoa não entra.</li>
 <li><b>No painel da Cloudflare deste sistema</b> (Workers &amp; Pages → o Worker → Settings → Variables and Secrets → Add, tipo Secret), crie:
   <ul>
   <li><code>CHANCELA_URL</code>: o endereço do Chancela, como <code>https://chancela.suaempresa.com</code>;</li>
-  <li><code>CHANCELA_API_KEY</code>: a credencial <code>chk_…</code> do passo 2;</li>
-  <li><code>PUBLIC_ORIGIN</code> (opcional): o endereço que as pessoas abrem no navegador, como <code>https://tasks.suaempresa.com</code>, só o site, sem nada depois. É preciso apenas quando esse endereço só encaminha para o Worker e o endereço mostrado no passo 2 sai diferente (por exemplo, <code>…workers.dev</code>).</li>
+  <li><code>CHANCELA_API_KEY</code>: a credencial <code>chk_…</code> do passo 1;</li>
+  <li><code>PUBLIC_ORIGIN</code> (opcional): o endereço que as pessoas abrem no navegador, como <code>https://tasks.suaempresa.com</code>, só o site, sem nada depois. É preciso apenas quando esse endereço só encaminha para o Worker e o endereço mostrado no passo 1 sai diferente (por exemplo, <code>…workers.dev</code>).</li>
   </ul></li>
+<li><b>De volta ao Chancela, em Usuários</b>, abra cada pessoa. Administradores do Chancela fazem tudo aqui. Para os demais, as permissões deste app aparecem assim que esta página carregar com os secrets configurados (o sistema envia o próprio schema ao Chancela): <code>readAll</code> vê o quadro; <code>writeAll</code> cria, edita, move, conclui, comenta, arquiva e duplica tarefas, e pode ser responsável por uma. Sem uma delas, a pessoa não entra.</li>
 </ol>
 <p class="note">Depois de salvar, recarregue esta página.</p>
 <p><a class="btn primary" href="/">Tentar de novo</a></p>`, 503, true);
@@ -200,14 +198,10 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
       return redirect(session.next, [`${STATE_COOKIE}=${newState}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`]);
     }
     if (url.search) return redirect("/");
-    if (!session.who.role || !session.who.can) {
-      const why = !session.who.role
-        ? `<p class="note"><b>Motivo:</b> o Chancela não informou a este sistema um valor válido da prop <code>role</code> para o seu usuário. Os valores aceitos são <code>administrador</code>, <code>funcionario</code> e <code>visitante</code>.</p>
-<p class="note">Peça a um administrador do Chancela para conferir duas coisas: que o seu usuário tem a prop <code>role</code> com um desses valores, e que o app deste sistema tem <b>Ler</b> marcado na prop <code>role</code> (sem isso o Chancela não a mostra a este sistema).</p>`
-        : `<p class="note"><b>Motivo:</b> o seu usuário é <code>${escape(session.who.role)}</code> e não tem nenhuma permissão deste sistema: <code>tasks.readAll</code>, <code>tasks.complete</code> ou <code>tasks.editAll</code>.</p>
-<p class="note">Peça a um administrador do Chancela para marcar a permissão de que você precisa no seu usuário, e para conferir que o app deste sistema tem <b>Ler</b> marcado nessas permissões (sem isso o Chancela não as mostra a este sistema).</p>`;
+    if (!session.who.can) {
       return notice("Sem acesso", `<p class="note">Você entrou como <b>${escape(session.who.email)}</b>, mas esse usuário não tem acesso ao Moljud Control.</p>
-${why}
+<p class="note"><b>Motivo:</b> o seu usuário não é administrador do Chancela e não tem nenhuma permissão deste sistema marcada: <code>${PROPS.read}</code> ou <code>${PROPS.write}</code>.</p>
+<p class="note">Peça a um administrador do Chancela para abrir o seu usuário e, no app deste sistema, marcar <code>${PROPS.read}</code> (ver o quadro) ou <code>${PROPS.write}</code> (alterar tarefas).</p>
 <p><a class="btn primary" href="/">Tentar de novo</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Abrir o Chancela</a></p>`, 403);
     }
     return page(BOARD, true);
