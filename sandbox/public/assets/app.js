@@ -1,6 +1,6 @@
 import { fill, $, api, copyText, field, h, icon, problem, toast } from "./ui.js";
 
-// The board: Quadro (kanban), Lista (table), Painel (dashboard), for admins Usuários,
+// The board: Quadro (kanban), Lista (table), Painel (dashboard), Usuários,
 // and API (how to use a token). People and tokens are managed in Chancela. Data lives
 // on the server; this page reloads it every few seconds.
 
@@ -33,15 +33,12 @@ function savePrefs() {
 }
 
 // What the person may do follows Chancela, as the server reports in `me.can`: an
-// administrator or the root of Chancela does everything; writeAll creates, edits, moves, completes,
-// comments, archives and duplicates; readAll only sees. The server enforces it: this
+// administrator or the root of Chancela, and whoever has writeAll, does everything; readAll only sees. The server enforces it: this
 // only hides what is not allowed.
-const isAdmin = () => !!(me && me.can && me.can.admin);
 const canEdit = () => !!(me && me.can && me.can.edit);
-const canComplete = () => !!(me && me.can && me.can.complete);
 /** For the list of who can be put in charge: "admin" is an administrator or the root of Chancela, "basic" someone with writeAll. */
-const ROLE_LABEL = { admin: "Administrador", basic: "Altera tarefas" };
-const myAccess = () => isAdmin() ? "administrador" : canEdit() ? "altera tarefas" : canComplete() ? "conclui tarefas" : "somente leitura";
+const ROLE_LABEL = { admin: "Administrador", basic: "Altera tudo" };
+const myAccess = () => me && me.admin ? "administrador" : canEdit() ? "altera tudo" : "somente leitura";
 const onBoard = () => view !== "usuarios" && view !== "api";
 
 // ---- Dates ----
@@ -165,14 +162,12 @@ async function load() {
 function render() {
   if (!me) return;
   fill($("me"), h("i", { class: "av" }, initials(me.username)), h("span", { class: "who-name" }, `${me.username} · ${myAccess()}`));
-  document.querySelector('.tab[data-view="usuarios"]').hidden = !isAdmin();
-  if (view === "usuarios" && !isAdmin()) view = "quadro";
   for (const tab of document.querySelectorAll(".tab")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
   for (const name of VIEWS) $(`view-${name}`).hidden = name !== view;
   $("board-tools").hidden = !onBoard();
   $("new-card").hidden = !onBoard() || !canEdit();
   $("sort-by").hidden = view !== "quadro";
-  $("import-all").hidden = !isAdmin();
+  $("import-all").hidden = !canEdit();
   renderFilters();
   renderStats();
   if (view === "quadro") renderBoard();
@@ -273,9 +268,7 @@ function cardEl(card) {
       canEdit() ? h("span", { class: "moves" },
         h("button", { class: "icon-btn", type: "button", ariaLabel: "Mover para a coluna anterior", disabled: index === 0, onclick: move(-1) }, icon("left")),
         h("button", { class: "icon-btn", type: "button", ariaLabel: "Mover para a próxima coluna", disabled: index === columns.length - 1, onclick: move(1) }, icon("right")))
-        : canComplete() && !isDone(card) ? h("span", { class: "moves" },
-          h("button", { class: "icon-btn", type: "button", title: "Concluir tarefa", ariaLabel: "Concluir tarefa", onclick: (event) => { event.stopPropagation(); moveCard(card, columns.at(-1).id); } }, icon("check")))
-          : null));
+        : null));
 }
 
 function colEl(column, isLast) {
@@ -354,7 +347,7 @@ function colEl(column, isLast) {
       h("span", { class: `count${over ? " warn" : ""}` }, column.wip > 0 ? `${all.length}/${column.wip}` : all.length),
       h("span", { class: "grow" }),
       isLast && canEdit() ? h("button", { class: "icon-btn", type: "button", title: "Arquivar concluídas", ariaLabel: "Arquivar concluídas", onclick: archiveDone }, icon("archive")) : null,
-      isAdmin() ? h("button", { class: "icon-btn", type: "button", title: "Editar coluna", ariaLabel: `Editar coluna ${column.name}`, onclick: () => openColumn(column) }, icon("edit")) : null),
+      canEdit() ? h("button", { class: "icon-btn", type: "button", title: "Editar coluna", ariaLabel: `Editar coluna ${column.name}`, onclick: () => openColumn(column) }, icon("edit")) : null),
     body, footer);
 }
 
@@ -362,7 +355,7 @@ function renderBoard() {
   const scroll = $("view-quadro").scrollLeft;
   fill($("view-quadro"), 
     ...columns.map((c, i) => colEl(c, i === columns.length - 1)),
-    isAdmin() ? h("button", { class: "add-col", type: "button", onclick: () => openColumn(null) }, icon("plus", 14), "Nova coluna") : null);
+    canEdit() ? h("button", { class: "add-col", type: "button", onclick: () => openColumn(null) }, icon("plus", 14), "Nova coluna") : null);
   $("view-quadro").scrollLeft = scroll;
 }
 
@@ -726,7 +719,7 @@ function openCard(id, presetCol) {
     },
   },
     h("h2", null, isNew ? "Nova tarefa" : canEdit() ? "Editar tarefa" : "Tarefa"),
-    canEdit() ? null : h("p", { class: "note" }, canComplete() ? "O seu perfil vê as tarefas e pode concluí-las, mas não editá-las." : "O seu perfil só visualiza as tarefas."),
+    canEdit() ? null : h("p", { class: "note" }, "O seu perfil só visualiza as tarefas."),
     field("Título", title),
     field("Descrição", desc),
     h("div", { class: "row2" }, field("Coluna", col), field("Prioridade", prio)),
@@ -745,7 +738,7 @@ function openCard(id, presetCol) {
       h("p", { class: "note" }, "O quadro não envia e-mails sozinho. O botão abre o seu aplicativo de e-mail com a mensagem pronta; se nada abrir, copie o lembrete e cole no e-mail.")),
     error,
     h("div", { class: "actions" },
-      !isNew && isAdmin() ? del : null,
+      !isNew && canEdit() ? del : null,
       !isNew && canEdit() ? h("button", {
         class: "btn ghost sm", type: "button",
         onclick: async () => {
@@ -767,14 +760,10 @@ function openCard(id, presetCol) {
       }, "Duplicar") : null,
       h("span", { class: "grow" }),
       h("button", { class: "btn", type: "button", data: { keep: "1" }, onclick: closeModal }, "Fechar"),
-      canEdit() ? h("button", { class: "btn primary", type: "submit" }, "Salvar")
-        : canComplete() && !isDone(card) && !card.archived ? h("button", {
-          class: "btn primary", type: "button", data: { keep: "1" },
-          onclick: () => { closeModal(); moveCard(card, columns.at(-1).id); },
-        }, "Concluir tarefa") : null));
+      canEdit() ? h("button", { class: "btn primary", type: "submit" }, "Salvar") : null));
   openModal(form);
   renderChecklist();
-  // Read only for who may not edit: every control is off, except closing and completing.
+  // Read only for who may not edit: every control is off, except closing.
   if (!canEdit()) for (const control of form.querySelectorAll("input, select, textarea, button")) control.disabled = control.dataset.keep !== "1";
   loadLog();
   if (isNew) title.focus();
@@ -823,7 +812,7 @@ function openColumn(column) {
   name.focus();
 }
 
-// ---- Usuários (admins only): read only, people are managed in Chancela ----
+// ---- Usuários (read only), people are managed in Chancela ----
 
 function renderUsers() {
   const head = (labels) => h("thead", null, h("tr", null, ...labels.map((t) => h("th", null, h("button", { type: "button", disabled: true }, t)))));
@@ -835,7 +824,7 @@ function renderUsers() {
   fill($("view-usuarios"),
     h("h2", { class: "section-title" }, "Usuários"),
     h("p", { class: "note", style: { marginTop: "6px" } },
-      "As pessoas deste sistema vêm do Chancela: é lá que se cria, desativa ou exclui um usuário e se marcam as permissões. Administradores e o root do Chancela fazem tudo. Os demais fazem só o que as permissões deste sistema dão: readAll vê o quadro; writeAll cria, edita, move, conclui, comenta, arquiva e duplica tarefas, e pode ser responsável por uma. Esta lista mostra quem pode ser responsável: administradores e quem tem writeAll."),
+      "As pessoas deste sistema vêm do Chancela: é lá que se cria, desativa ou exclui um usuário e se marcam as permissões. Administradores e o root do Chancela fazem tudo, e também quem tem writeAll neste sistema; readAll só vê o quadro. Esta lista mostra quem pode ser responsável: administradores e quem tem writeAll."),
     chancela && chancela.url ? h("p", { style: { marginTop: "10px" } }, h("a", { class: "btn primary", href: `${chancela.url}/admin/`, target: "_blank", rel: "noopener" }, "Gerenciar no Chancela")) : null,
     chancela && !chancela.listed ? h("p", { class: "note", style: { marginTop: "10px" } },
       "Esta lista mostra só quem já abriu o quadro. Para ver todos e poder atribuir tarefas a quem ainda não entrou, marque o poder “Listar usuários” no app deste sistema dentro do Chancela.") : null,

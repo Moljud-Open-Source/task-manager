@@ -106,7 +106,7 @@ const BOARD = document("MOLJUD CONTROL", "app.js", `<body>
     <button class="tab" role="tab" type="button" data-view="quadro" aria-selected="true">Quadro</button>
     <button class="tab" role="tab" type="button" data-view="lista" aria-selected="false">Lista</button>
     <button class="tab" role="tab" type="button" data-view="painel" aria-selected="false">Painel</button>
-    <button class="tab" role="tab" type="button" data-view="usuarios" aria-selected="false" hidden>Usuários</button>
+    <button class="tab" role="tab" type="button" data-view="usuarios" aria-selected="false">Usuários</button>
     <button class="tab" role="tab" type="button" data-view="api" aria-selected="false">API</button>
   </div>
 </nav>
@@ -201,7 +201,7 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
     if (!session.who.can) {
       return notice("Sem acesso", `<p class="note">Você entrou como <b>${escape(session.who.email)}</b>, mas esse usuário não tem acesso ao Moljud Control.</p>
 <p class="note"><b>Motivo:</b> o seu usuário não é administrador nem root do Chancela e não tem nenhuma permissão deste sistema marcada: <code>${PROPS.read}</code> ou <code>${PROPS.write}</code>.</p>
-<p class="note">Peça a um administrador do Chancela para abrir o seu usuário e, no app deste sistema, marcar <code>${PROPS.read}</code> (ver o quadro) ou <code>${PROPS.write}</code> (alterar tarefas).</p>
+<p class="note">Peça a um administrador do Chancela para abrir o seu usuário e, no app deste sistema, marcar <code>${PROPS.read}</code> (ver o quadro) ou <code>${PROPS.write}</code> (ver e alterar tudo).</p>
 <p><a class="btn primary" href="/">Tentar de novo</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Abrir o Chancela</a></p>`, 403);
     }
     return page(BOARD, true);

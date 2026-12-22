@@ -1,4 +1,5 @@
 @AGENTS.md
+@redoma/AGENTS.md
 
 ## Git: commit on main
 

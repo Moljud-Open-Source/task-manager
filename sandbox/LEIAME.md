@@ -2,7 +2,7 @@
 
 Quadro de tarefas interno da Moljud: Quadro, Lista e Painel.
 
-Este sistema **não guarda usuários, senhas nem sessões**. Tudo isso vem do [Chancela](https://github.com/NEWMOLJUD/Chancela), o cadastro de usuários da organização: a pessoa entra no Chancela (com a conta Google) e já está dentro do Moljud Control. A cada requisição o sistema pergunta ao Chancela quem é a pessoa, então sair de lá, ser desativado, deixar de ser administrador ou perder uma permissão vale na hora.
+Este sistema **não guarda usuários, senhas nem sessões**. Tudo isso vem do [Chancela](https://github.com/Moljud-Open-Source/Chancela), o cadastro de usuários da organização: a pessoa entra no Chancela (com a conta Google) e já está dentro do Moljud Control. A cada requisição o sistema pergunta ao Chancela quem é a pessoa, então sair de lá, ser desativado, deixar de ser administrador ou perder uma permissão vale na hora.
 
 ## O que este sistema lê: administrador ou root do Chancela, `readAll` e `writeAll`
 
@@ -10,11 +10,13 @@ Do Chancela, este sistema lê duas coisas: se a pessoa é **administradora ou ro
 
 | No Chancela | O que dá aqui |
 |---|---|
-| Administrador ou root do Chancela | Tudo, inclusive excluir tarefas, criar, editar, reordenar e excluir colunas, e importar |
-| `writeAll` | Ver o quadro, criar, editar, mover, **concluir**, comentar, arquivar e duplicar tarefas, e **poder ser responsável** por uma. Inclui `readAll` |
+| Administrador ou root do Chancela | Tudo |
+| `writeAll` | Tudo também: tarefas (inclusive excluir), colunas e importação, e **poder ser responsável** por uma tarefa. Inclui `readAll` |
 | `readAll` | Ver o quadro (e exportá-lo) |
 | Nenhuma, e não é administrador | **Não entra.** A página inicial explica o motivo |
 
+- Não há outro nível: nada é só de administrador. A regra é a do [padrão de autorização da Moljud](https://github.com/Moljud-Open-Source/Moljud-Auth-Specs).
+- Quem não se identificou recebe 401; quem não tem a permissão, 403, com o nome do que falta; com o Chancela fora do ar, a resposta é 503. Uma chamada com o cabeçalho `Authorization` é julgada só por ele, mesmo com o navegador logado.
 - Uma permissão só vale marcada como **sim** (o booleano `true`). Desmarcada, ausente, ou com outro tipo de valor (como o texto `"true"`) é "não".
 - Um administrador ou o root do Chancela faz tudo aqui, com as permissões marcadas ou não. O root é o e-mail em `CHANCELA_FIRST_ROOT_EMAIL`, no Chancela.
 - Permissões de outros sistemas não existem para este: cada app enxerga só as próprias.
@@ -31,7 +33,11 @@ Nada mais é lido: nem nome, nem departamento. O e-mail identifica a pessoa, e a
 | Concluir tarefa (mover para a última coluna) | sim | sim | não | não entra |
 | Ser responsável por uma tarefa | sim | sim | não | não entra |
 | Criar, editar, mover, comentar, arquivar, duplicar, arquivar concluídas | sim | sim | não | não entra |
-| Excluir tarefas, gerenciar colunas, importar | sim | não | não | não entra |
+| Excluir tarefas, gerenciar colunas, importar | sim | sim | não | não entra |
+
+### O que é público
+
+Sem login respondem só os arquivos estáticos (`/assets/`), a página de saída (`/saiu`) e a página inicial, que manda para o login do Chancela ou mostra os passos de configuração (os nomes do que falta, nunca os valores). Todo o resto exige identificação.
 
 ### Vindo da versão anterior (`role` e `tasks.*`)
 
@@ -101,7 +107,7 @@ Ao publicar esta versão sobre um banco que já tem dados:
 
 No topo da tela, em qualquer aba, **Exportar** baixa um arquivo com todas as tarefas do quadro (inclusive as arquivadas), as colunas e os comentários. Qualquer pessoa que vê o quadro pode exportar.
 
-**Importar** (só administradores), ao lado, lê um arquivo desses e **adiciona** as tarefas como novas: nada do que já existe é alterado ou apagado, então importar o mesmo arquivo duas vezes duplica as tarefas. Cada tarefa vai para a coluna de mesmo nome (ou para a primeira, se ela não existir). Um responsável que não tem acesso ao quadro fica de fora. O histórico automático não é levado; os comentários sim, com o nome de quem escreveu e a marca "(importado)". Limite por arquivo: 1.000 tarefas.
+**Importar** (quem tem `writeAll`), ao lado, lê um arquivo desses e **adiciona** as tarefas como novas: nada do que já existe é alterado ou apagado, então importar o mesmo arquivo duas vezes duplica as tarefas. Cada tarefa vai para a coluna de mesmo nome (ou para a primeira, se ela não existir). Um responsável que não tem acesso ao quadro fica de fora. O histórico automático não é levado; os comentários sim, com o nome de quem escreveu e a marca "(importado)". Limite por arquivo: 1.000 tarefas.
 
 ## Onde está cada coisa
 

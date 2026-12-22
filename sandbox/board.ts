@@ -9,8 +9,8 @@ import { randomId } from "./ids.ts";
 
 // The task board. The last column is "done". Everyone who gets in sees it and exports it.
 // What else a person may do comes from Chancela (see `canOf` in chancela.ts):
-// - `writeAll`: create, edit, move, complete, comment, archive and duplicate tasks, and be put in charge of one;
-// - an administrator or the root of Chancela: all that, and also delete tasks, manage the columns and import.
+// `writeAll`, or being an administrator or the root there, changes everything and may be
+// put in charge of a task; `readAll` only sees.
 //
 // People are identified by e-mail and come from Chancela. The table `people` is a copy
 // kept only to list who can be put in charge of a task (an administrator or `writeAll`):
@@ -120,15 +120,12 @@ function brDate(due: string): string {
 const invalid = (fields: Fields) => fail(422, "VALIDATION_ERROR", "Dados inválidos.", fields);
 const noCard = () => fail(404, "CARD_NOT_FOUND", "Tarefa não encontrada. Ela pode ter sido excluída.");
 const noColumn = () => fail(404, "COLUMN_NOT_FOUND", "Coluna não encontrada.");
-const onlyComplete = () => fail(403, "FORBIDDEN", "O seu perfil só pode concluir tarefas: movê-las para a última coluna.");
-const onlyView = () => fail(403, "FORBIDDEN", "O seu perfil só pode visualizar o quadro.");
-const personRole = (me: User) => (me.can.admin ? "admin" : "basic");
+const personRole = (me: User) => (me.admin ? "admin" : "basic");
 
 export function boardRoutes(server: Server, ctx: Ctx): void {
   const { db } = ctx;
   const user = (handler: Parameters<typeof signedIn>[1]) => signedIn(ctx, handler);
   const editor = (handler: Parameters<typeof signedIn>[1]) => signedIn(ctx, handler, "edit");
-  const admin = (handler: Parameters<typeof signedIn>[1]) => signedIn(ctx, handler, "admin");
 
   /**
    * Copies from Chancela who may use the board now. Everyone else already in the copy
@@ -186,7 +183,7 @@ export function boardRoutes(server: Server, ctx: Ctx): void {
     }
     // Whoever is here and may be put in charge is active, whatever the copy says.
     const [, cols, cards, people] = await db.batch([
-      !me.can.assignable
+      !me.can.edit
         ? ["UPDATE people SET active = 0 WHERE email = ?", me.id]
         : ["INSERT INTO people (email, role, active) VALUES (?, ?, 1) ON CONFLICT (email) DO UPDATE SET role = excluded.role, active = 1", me.id, personRole(me)],
       ["SELECT * FROM columns ORDER BY pos, id"],
@@ -228,14 +225,11 @@ export function boardRoutes(server: Server, ctx: Ctx): void {
   }));
 
   // Edits and moves. With `version`, the change is refused if someone else saved first.
-  server.route("PATCH", "/api/cards/:id", user(async (request, me, { id }) => {
-    if (!me.can.edit && !me.can.complete) return onlyView();
+  server.route("PATCH", "/api/cards/:id", editor(async (request, me, { id }) => {
     const body = await readBody(request);
     const input = readCard(body);
     if ("fields" in input) return invalid(input.fields);
     const [before, cols] = await Promise.all([card(id), columns()]);
-    // Who may only complete sends one change only: the task goes to the last column.
-    if (!me.can.edit && (input.col !== cols.at(-1)!.id || Object.keys(input).some((key) => key !== "col"))) return onlyComplete();
     if (!before) return noCard();
     if (typeof body?.version === "number" && body.version !== before.version) {
       return json({ error: { code: "VERSION_CONFLICT", message: "Outra pessoa alterou esta tarefa enquanto você editava." }, card: cardJson(before) }, 409);
@@ -365,7 +359,7 @@ export function boardRoutes(server: Server, ctx: Ctx): void {
     return json({ card: cardJson(await card(copy)) }, 201);
   }));
 
-  server.route("DELETE", "/api/cards/:id", admin(async (_request, me, { id }) => {
+  server.route("DELETE", "/api/cards/:id", editor(async (_request, me, { id }) => {
     const [, removed] = await db.batch([
       ["INSERT INTO card_log (card_id, at, by, kind, msg) SELECT id, ?, ?, 'a', 'excluiu a tarefa \"' || title || '\"' FROM cards WHERE id = ?", Date.now(), me.id, id],
       ["DELETE FROM cards WHERE id = ? RETURNING id", id],
@@ -383,7 +377,7 @@ export function boardRoutes(server: Server, ctx: Ctx): void {
   }
 
   // A new column goes before the last one, so "done" never changes by surprise.
-  server.route("POST", "/api/columns", admin(async (request) => {
+  server.route("POST", "/api/columns", editor(async (request) => {
     const input = readColumn(await readBody(request));
     if ("fields" in input) return invalid(input.fields);
     const cols = await columns();
@@ -393,14 +387,14 @@ export function boardRoutes(server: Server, ctx: Ctx): void {
     return json({ column: { id, name: input.name, wip: input.wip } }, 201);
   }));
 
-  server.route("PATCH", "/api/columns/:id", admin(async (request, _me, { id }) => {
+  server.route("PATCH", "/api/columns/:id", editor(async (request, _me, { id }) => {
     const input = readColumn(await readBody(request));
     if ("fields" in input) return invalid(input.fields);
     const changed = await db.query("UPDATE columns SET name = ?, wip = ? WHERE id = ? RETURNING id", input.name, input.wip, id);
     return changed.length === 0 ? noColumn() : json({ column: { id, ...input } });
   }));
 
-  server.route("POST", "/api/columns/:id/move", admin(async (request, _me, { id }) => {
+  server.route("POST", "/api/columns/:id/move", editor(async (request, _me, { id }) => {
     const direction = (await readBody(request))?.direction === -1 ? -1 : 1;
     const cols = await columns();
     const index = cols.findIndex((c) => c.id === id);
@@ -416,7 +410,7 @@ export function boardRoutes(server: Server, ctx: Ctx): void {
     return json({ ok: true });
   }));
 
-  server.route("DELETE", "/api/columns/:id", admin(async (_request, _me, { id }) => {
+  server.route("DELETE", "/api/columns/:id", editor(async (_request, _me, { id }) => {
     const cols = await columns();
     if (!cols.some((c) => c.id === id)) return noColumn();
     if (cols.length === 1) return fail(409, "LAST_COLUMN", "O quadro precisa de pelo menos uma coluna.");
@@ -458,7 +452,7 @@ export function boardRoutes(server: Server, ctx: Ctx): void {
     return response;
   }));
 
-  server.route("POST", "/api/import", admin(async (request, me) => {
+  server.route("POST", "/api/import", editor(async (request, me) => {
     const raw = await request.text().catch(() => "");
     if (raw.length > MAX_IMPORT_CHARS) return fail(413, "TOO_LARGE", "Arquivo grande demais (o limite é 5 MB). Divida-o em partes.");
     let body: Record<string, unknown> | null = null;

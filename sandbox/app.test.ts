@@ -71,9 +71,9 @@ function answer(fake: Fake, request: Request, body: Json | null): Response {
 
 const READS = { readAll: true };
 const WRITES = { writeAll: true };
-const EVERYTHING = { edit: true, complete: true, assignable: true, admin: true };
-const WRITER = { edit: true, complete: true, assignable: true, admin: false };
-const READER = { edit: false, complete: false, assignable: false, admin: false };
+const EVERYTHING = { edit: true };
+const WRITER = EVERYTHING; // writeAll does what an administrator does
+const READER = { edit: false };
 
 /**
  * Adds the person to the stand-in (an administrator of Chancela, its root, or with this app's props) and
@@ -107,7 +107,7 @@ export default function ({ test, assert }: Tests) {
     }
     assert.equal(canOf(false, {}), null, "without a prop, no access");
     assert.equal(canOf(false, READS), READER, "readAll only sees");
-    assert.equal(canOf(false, WRITES), WRITER, "writeAll alters tasks and may be in charge");
+    assert.equal(canOf(false, WRITES), WRITER, "writeAll does everything");
     assert.equal(canOf(false, { ...READS, ...WRITES }), WRITER);
     assert.equal(canOf(false, { ...READS, writeAll: false }), READER);
     // Only the boolean true grants, for the props and for `admin` alike.
@@ -198,7 +198,9 @@ export default function ({ test, assert }: Tests) {
     fake.users.get(ANA)!.admin = false;
     fake.users.get(ANA)!.props = { ...WRITES };
     assert.equal((await get(app, "/api/board", ana)).me.admin, false);
-    assert.equal((await post(app, "/api/columns", { name: "X" }, ana)).status, 403);
+    assert.equal((await post(app, "/api/columns", { name: "X" }, ana)).status, 201, "writeAll still changes everything");
+    fake.users.get(ANA)!.props = { ...READS };
+    assert.equal((await post(app, "/api/columns", { name: "Y" }, ana)).status, 403);
 
     // No prop of this app: no access, and the front page names the props instead of looping.
     for (const props of [{}, { role: "administrador", "tasks.editAll": true, "plataform.readAll": true }, { readAll: "true", writeAll: 1 }, { readAll: false }]) {
@@ -304,19 +306,25 @@ export default function ({ test, assert }: Tests) {
       app.fetch(path, { method, headers: { Authorization: `Bearer ${token}`, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
 
     assert.equal(((await (await call(basic, "GET", "/api/board")).json()) as Json).me, { id: BIA, admin: false, username: "bia", email: BIA, can: WRITER });
-    assert.equal((await call(basic, "POST", "/api/columns", { name: "Pela API" })).status, 403, "the token has its owner's permissions");
+    const vera = `cht_${"c".repeat(43)}`;
+    signIn(fake, "vera@exemplo.com", READS);
+    fake.apiTokens.set(vera, "vera@exemplo.com");
+    assert.equal((await call(vera, "POST", "/api/columns", { name: "Pela API" })).status, 403, "the token has its owner's permissions");
+    assert.equal((await call(vera, "GET", "/api/board")).status, 200);
     const made = await call(admin, "POST", "/api/cards", { title: "Pela API", ownerId: BIA });
     assert.equal(made.status, 201);
     const { card } = (await made.json()) as Json;
     assert.equal((await call(basic, "PATCH", `/api/cards/${card.id}`, { col: "done" })).status, 200, "and may complete a task, like its owner");
-    assert.equal((await call(basic, "DELETE", `/api/cards/${card.id}`)).status, 403);
-    assert.equal((await call(admin, "DELETE", `/api/cards/${card.id}`)).status, 200);
+    assert.equal((await call(vera, "DELETE", `/api/cards/${card.id}`)).status, 403);
+    assert.equal((await call(basic, "DELETE", `/api/cards/${card.id}`)).status, 200);
 
     // A bad token never falls back to the cookie, and other kinds of token are not accepted.
     for (const bad of [`cht_${"z".repeat(43)}`, "cht_short", "mjc_" + "a".repeat(43), KEY, "session-token-of-ana-0000"]) {
       const refused = await call(bad, "GET", "/api/board", undefined, { Cookie: cookie });
       assert.equal([refused.status, ((await refused.json()) as Json).error.code], [401, "INVALID_TOKEN"], bad);
     }
+    const other = await app.fetch("/api/board", { headers: { Cookie: cookie, Authorization: "Basic YTpi" } });
+    assert.equal(other.status, 401, "nor does an Authorization that is not a Bearer");
     assert(!fake.calls.some((line) => line.includes("sessions/resolve")), "an API token is never sent as a session");
 
     fake.apiTokens.delete(basic); // revoked in Chancela
@@ -431,7 +439,7 @@ export default function ({ test, assert }: Tests) {
     assert.equal((await get(app, "/api/board", admin)).cards.length, 1);
   });
 
-  chancela("readAll only sees, writeAll alters tasks; without one of them nobody gets in; only administrators of Chancela manage", async (app, fake) => {
+  chancela("readAll only sees, writeAll and the administrators of Chancela change everything; without one of them nobody gets in", async (app, fake) => {
     const admin = signIn(fake, ANA, "admin");
     const { card } = (await (await post(app, "/api/cards", { title: "Revisar contrato" }, admin)).json()) as Json;
     const forbidden = async (response: Response, why: string) => assert.equal([response.status, ((await response.json()) as Json).error.code], [403, "FORBIDDEN"], why);
@@ -447,8 +455,8 @@ export default function ({ test, assert }: Tests) {
       ["duplicate", () => post(app, `/api/cards/${card.id}/duplicate`, undefined, cookie)],
       ["archive done", () => post(app, "/api/archive-done", undefined, cookie)],
     ];
-    // What only an administrator of Chancela may do.
-    const adminOnly = (cookie: string): [string, () => Promise<Response>][] => [
+    // The board itself, and what cannot be undone: writeAll too.
+    const manages = (cookie: string): [string, () => Promise<Response>][] => [
       ["delete", () => post(app, `/api/cards/${card.id}`, undefined, cookie, "DELETE")],
       ["new column", () => post(app, "/api/columns", { name: "Bloqueado" }, cookie)],
       ["edit column", () => post(app, "/api/columns/todo", { name: "X" }, cookie, "PATCH")],
@@ -466,15 +474,14 @@ export default function ({ test, assert }: Tests) {
     const reader = signIn(fake, "vera@exemplo.com", READS);
     await reads(reader, "readAll");
     assert.equal((await get(app, "/api/board", reader)).me.can, READER);
-    for (const [why, run] of [...edits(reader), ...adminOnly(reader)]) await forbidden(await run(), `readAll: ${why}`);
+    for (const [why, run] of [...edits(reader), ...manages(reader)]) await forbidden(await run(), `readAll: ${why}`);
     await forbidden(await patch(reader, { col: "done" }), "readAll: complete");
     assert.equal((await post(app, `/api/cards/${card.id}`, { ownerIds: ["vera@exemplo.com"] }, admin, "PATCH")).status, 422, "readAll: not in charge");
 
-    // writeAll: reads, may be in charge, completes and does every edit, but deletes nothing, touches no column, imports nothing.
+    // writeAll: reads, may be in charge, and changes everything.
     const writer = signIn(fake, "edu@exemplo.com", WRITES);
     await reads(writer, "writeAll");
     assert.equal((await get(app, "/api/board", writer)).me.can, WRITER);
-    for (const [why, run] of adminOnly(writer)) await forbidden(await run(), `writeAll: ${why}`);
     assert.equal((await post(app, `/api/cards/${card.id}`, { ownerIds: ["edu@exemplo.com"] }, admin, "PATCH")).status, 200, "writeAll: may be in charge");
     const done = await patch(writer, { col: "done" });
     assert.equal(done.status, 200);
@@ -492,12 +499,19 @@ export default function ({ test, assert }: Tests) {
     const copy = (await (await post(app, `/api/cards/${made.card.id}/duplicate`, undefined, writer)).json()) as Json;
     assert.equal(copy.card.title, "Nova (cópia)");
     assert.equal((await post(app, "/api/archive-done", undefined, writer)).status, 200);
-    for (const id of [made.card.id, copy.card.id]) assert.equal((await post(app, `/api/cards/${id}`, undefined, admin, "DELETE")).status, 200);
+    for (const id of [made.card.id, copy.card.id]) assert.equal((await post(app, `/api/cards/${id}`, undefined, writer, "DELETE")).status, 200, "writeAll: deletes");
+    const { column } = (await (await post(app, "/api/columns", { name: "Bloqueado" }, writer)).json()) as Json;
+    assert.equal((await post(app, `/api/columns/${column?.id ?? "todo"}`, { name: "Parado" }, writer, "PATCH")).status, 200, "writeAll: edits a column");
+    assert.equal((await post(app, "/api/columns/todo/move", { direction: 1 }, writer)).status, 200, "writeAll: moves a column");
+    assert.equal((await post(app, "/api/columns/todo/move", { direction: -1 }, writer)).status, 200);
+    assert.equal((await post(app, "/api/columns/review", undefined, writer, "DELETE")).status, 200, "writeAll: deletes a column");
+    const imported = (await (await post(app, "/api/import", { cards: [{ title: "x" }] }, writer)).json()) as Json;
+    assert.equal(imported.imported, 1, "writeAll: imports");
 
     // No prop of this app, the old props, or a prop that is not the boolean true: no access at all.
     for (const props of [{}, { "tasks.readAll": true, "tasks.editAll": true, "tasks.complete": true, role: "administrador" }, { readAll: false }, { readAll: "true" }, { writeAll: 1 }]) {
       const nobody = signIn(fake, "zeca@exemplo.com", props);
-      for (const [why, run] of [["board", () => app.fetch("/api/board", { headers: { Cookie: nobody } })], ["export", () => app.fetch("/api/export", { headers: { Cookie: nobody } })], ...edits(nobody), ...adminOnly(nobody)] as [string, () => Promise<Response>][]) {
+      for (const [why, run] of [["board", () => app.fetch("/api/board", { headers: { Cookie: nobody } })], ["export", () => app.fetch("/api/export", { headers: { Cookie: nobody } })], ...edits(nobody), ...manages(nobody)] as [string, () => Promise<Response>][]) {
         const refused = await run();
         assert.equal([refused.status, ((await refused.json()) as Json).error.code], [403, "NO_ACCESS"], `${JSON.stringify(props)}: ${why}`);
       }
@@ -575,8 +589,8 @@ export default function ({ test, assert }: Tests) {
     const contrato = file.cards.find((c: Json) => c.title === "Contrato");
     assert.equal([contrato.colName, contrato.prio, contrato.due, contrato.ownerIds, contrato.comments.map((c: Json) => [c.by, c.text])], ["Em revisão", "alta", "2030-01-31", [BIA], [[ANA, "Urgente"]]]);
 
-    // Only administrators import, and a file that is not an export changes nothing.
-    assert.equal((await post(app, "/api/import", file, bia)).status, 403);
+    // Whoever only reads does not import, and a file that is not an export changes nothing.
+    assert.equal((await post(app, "/api/import", file, signIn(fake, "vera@exemplo.com", READS))).status, 403);
     assert.equal((await post(app, "/api/import", { tasks: [] }, ana)).status, 422);
     const bad = await post(app, "/api/import", { cards: [{ title: "Boa" }, { title: "Ruim", prio: "urgente" }] }, ana);
     assert.equal(bad.status, 422);
@@ -607,6 +621,7 @@ export default function ({ test, assert }: Tests) {
     const db: Database = {
       query: async (sql: string, ...params: SqlParam[]) => run(sql, params) as never,
       batch: async (statements) => statements.map(([sql, ...params]) => run(sql, params)),
+      destroy: async () => {},
     };
     const databases: Databases = {
       open: (_id, migrations) => {

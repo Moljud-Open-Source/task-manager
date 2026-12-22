@@ -18,10 +18,9 @@ export type User = { id: string; admin: boolean; username: string; email: string
 /**
  * What a route asks of the person, besides seeing the board:
  * - read: nothing more (`readAll` or `writeAll`);
- * - edit: `writeAll`;
- * - admin: an administrator or the root of Chancela.
+ * - edit: `writeAll`, or being an administrator or the root of Chancela.
  */
-export type Need = "read" | "edit" | "admin";
+export type Need = "read" | "edit";
 
 /** The cookie Chancela's sign-in gives this app. Its name and attributes come from Chancela. */
 export const SESSION_COOKIE = "chancela_app_session";
@@ -59,10 +58,11 @@ export function troubleResponse(error: unknown): Response {
   return fail(503, code, error.refusal ? `${REFUSALS[error.refusal]} Abra a página inicial para ver os passos.` : message);
 }
 
-/** The API token of an `Authorization: Bearer` header: null without one, "" when it is malformed. */
+/** The API token of the `Authorization` header: null without the header, "" when it is not a well-formed `Bearer cht_…`. */
 function bearer(request: Request): string | null {
-  const header = request.headers.get("Authorization") ?? "";
-  if (!/^Bearer /i.test(header)) return null;
+  const header = request.headers.get("Authorization");
+  if (header === null) return null;
+  if (!/^Bearer /i.test(header)) return "";
   const token = header.slice(7).trim();
   return API_TOKEN.test(token) ? token : "";
 }
@@ -71,8 +71,8 @@ type Guarded = (request: Request, user: User, params: Record<string, string>) =>
 
 /**
  * Wraps a route so it runs only for someone Chancela vouches for, with access
- * here, and with what `need` asks. A request with `Authorization: Bearer` is
- * judged by that token alone: a bad one never falls back to the cookie.
+ * here, and with what `need` asks. A request with an `Authorization` header is
+ * judged by it alone: a bad one never falls back to the cookie.
  */
 export function signedIn(ctx: Ctx, handler: Guarded, need: Need = "read") {
   return async (request: Request, params: Record<string, string>): Promise<Response> => {
@@ -92,8 +92,7 @@ export function signedIn(ctx: Ctx, handler: Guarded, need: Need = "read") {
     if (!who && apiToken !== null) return fail(401, "INVALID_TOKEN", "Token de API inválido, expirado ou revogado. Crie outro no seu perfil do Chancela.");
     if (!who) return fail(401, "NOT_SIGNED_IN", "Sua sessão terminou. Entre de novo.");
     if (!who.can) return fail(403, "NO_ACCESS", `Seu usuário não tem acesso a este sistema: falta uma permissão deste app no Chancela (${PROPS.read} ou ${PROPS.write}). Peça a um administrador do Chancela.`);
-    if (need === "admin" && !who.can.admin) return fail(403, "FORBIDDEN", "Só administradores ou o root do Chancela podem fazer isso.");
-    if (need === "edit" && !who.can.edit) return fail(403, "FORBIDDEN", `O seu perfil não pode alterar tarefas: falta a permissão ${PROPS.write}.`);
+    if (need === "edit" && !who.can.edit) return fail(403, "FORBIDDEN", `O seu perfil só visualiza: para alterar falta a permissão ${PROPS.write}. Peça a um administrador do Chancela.`);
     return handler(request, { id: who.email, admin: who.admin, username: nameOf(who.email), email: who.email, can: who.can }, params);
   };
 }

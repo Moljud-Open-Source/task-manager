@@ -5,11 +5,19 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "redoma",
   "compatibility_date": "2026-11-01",
+  "compatibility_flags": [
+    "assets_navigation_has_no_effect",
+    "global_fetch_strictly_public"
+  ],
   "durable_objects": {
     "bindings": [
       {
         "name": "DB",
         "class_name": "Database"
+      },
+      {
+        "name": "ALARMS",
+        "class_name": "Alarm"
       }
     ]
   },
@@ -17,12 +25,16 @@
     "Database": {
       "type": "durable-object",
       "storage": "sqlite"
+    },
+    "Alarm": {
+      "type": "durable-object",
+      "storage": "sqlite"
     }
   },
-  "compatibility_flags": [
-    "global_fetch_strictly_public"
-  ],
-  "main": "engine/worker/index.ts",
+  "main": "redoma/worker/index.ts",
+  "alias": {
+    "redoma:app": "./sandbox/main.ts"
+  },
   "assets": {
     "directory": "sandbox/public",
     "binding": "ASSETS",
@@ -40,6 +52,6 @@
   },
   "previews": {},
   "build": {
-    "command": "node engine/build.ts"
+    "command": "node redoma/cli.js build"
   }
 }

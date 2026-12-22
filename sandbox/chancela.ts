@@ -13,13 +13,14 @@ import { PUBLIC_ORIGIN, publicOrigin } from "./http.ts";
 
 /**
  * What a person may do here. Everyone with access sees the board and exports it.
- * - edit: create, edit, move, complete, comment, archive and duplicate tasks;
- * - complete: complete a task (move it to the last column);
- * - assignable: may be put in charge of a task;
- * - admin: also delete tasks, manage the columns and import.
- * `writeAll` gives edit, complete and assignable; an administrator or the root of Chancela has all four.
+ * - edit: change everything (tasks, columns, import), and be put in charge of a task.
+ * There is no other level, as the Moljud Auth Standard asks
+ * (https://github.com/Moljud-Open-Source/Moljud-Auth-Specs).
  */
-export type Can = { edit: boolean; complete: boolean; assignable: boolean; admin: boolean };
+export type Can = { edit: boolean };
+
+const EVERYTHING: Can = { edit: true };
+const READING: Can = { edit: false };
 
 /** `admin` is whether Chancela says the person is one of its administrators or its root; `can` is null when there is no access here. */
 export type Identity = { email: string; admin: boolean; can: Can | null };
@@ -65,7 +66,7 @@ export const SCHEMA = {
     [PROPS.read]: { type: "boolean", default: false, description: "Vê o quadro e o exporta.", "x-chancela-selfVisible": true },
     [PROPS.write]: {
       type: "boolean", default: false, "x-chancela-selfVisible": true,
-      description: "Cria, edita, move, conclui, comenta, arquiva e duplica tarefas, e pode ser responsável por uma. Inclui readAll.",
+      description: "Vê e altera tudo: tarefas, colunas e importação. Pode ser responsável por uma tarefa. Inclui readAll.",
     },
   },
 } as const;
@@ -85,16 +86,16 @@ const propsOf = (props: unknown): Record<string, unknown> =>
  * What Chancela's answer allows here, or null for no access.
  * - an administrator or the root of Chancela may do everything, whatever the props say
  *   (`admin` is `administers(answer)`);
- * - `writeAll` creates, edits, moves, completes, comments, archives and duplicates, and may be in charge;
+ * - so may whoever has `writeAll`;
  * - `readAll` only sees the board. Without one of them, no access.
  * A prop is a flat key of this app's own schema. Only the boolean `true` grants it.
  */
 export function canOf(admin: unknown, props: unknown): Can | null {
-  if (admin === true) return { edit: true, complete: true, assignable: true, admin: true };
+  if (admin === true) return EVERYTHING;
   const all = propsOf(props);
   const flag = (name: string) => Object.hasOwn(all, name) && all[name] === true;
-  if (flag(PROPS.write)) return { edit: true, complete: true, assignable: true, admin: false };
-  if (flag(PROPS.read)) return { edit: false, complete: false, assignable: false, admin: false };
+  if (flag(PROPS.write)) return EVERYTHING;
+  if (flag(PROPS.read)) return READING;
   return null;
 }
 
@@ -217,7 +218,7 @@ export async function listPeople(ctx: Ctx): Promise<{ email: string; admin: bool
     for (const user of data.users as Record<string, unknown>[]) {
       const email = text(user?.email);
       const can = canOf(administers(user), user?.props);
-      if (email && can?.assignable && user.active === true) people.push({ email: email.toLowerCase(), admin: can.admin });
+      if (email && can?.edit && user.active === true) people.push({ email: email.toLowerCase(), admin: administers(user) });
     }
     cursor = text(data.next_cursor);
     if (!cursor) break;
