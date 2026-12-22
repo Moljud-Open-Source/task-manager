@@ -2,7 +2,7 @@
 
 This project is built with Redoma. Its rules for agents are in `redoma/AGENTS.md`: read and follow them before doing anything.
 
-This file is the project's: `npm run update` never touches it.
+This file is the project's.
 
 ## Project notes
 
@@ -10,6 +10,7 @@ This file is the project's: `npm run update` never touches it.
 
 - **Users and API tokens live in Chancela, never here.** Every request is checked there (`sandbox/chancela.ts` is the only file that talks to it).
 - **Permissions** follow the [Moljud Auth Standard](https://github.com/Moljud-Open-Source/Moljud-Auth-Specs): an administrator or the root of Chancela and `writeAll` do everything, `readAll` only reads, nothing else exists. Only the boolean `true` grants. The app sends its own schema (`SCHEMA` in `sandbox/chancela.ts`). Do not add a `role`, a prefixed flag or an operation only for administrators.
-- **One change lives outside `sandbox/`**: `global_fetch_strictly_public` in `redoma/tools/config.ts`, needed to call Chancela when it is a Worker on the same account. A Redoma update removes it; put it back.
+- **One change lives outside `sandbox/`**: `global_fetch_strictly_public` in `redoma/tools/config.ts`, needed to call Chancela when it is a Worker on the same account. `node sync/redoma.ts` removes it; put it back. (`node sync/task-manager.ts` does not: it brings this repository's engine, change included.)
+- Updates are the scripts in `sync/`, and each one lists everything it writes: `node sync/task-manager.ts` brings a new version of this project to a copy of it, `node sync/redoma.ts` the newest Redoma engine. Never run them: they are the user's call.
 - The database keeps its name (`app`) and `package.json` its `name`: a new one publishes a new, empty app.
 - User-facing text is in Portuguese; code and comments are in English.

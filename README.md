@@ -46,6 +46,17 @@ npm run test
 
 Construído com o [Redoma](https://github.com/Moljud-Open-Source/Redoma), um template TypeScript para Cloudflare Workers e Linux que mantém o app em uma sandbox. O manual dos comandos está em [redoma/README.md](redoma/README.md).
 
+## Atualizações
+
+As atualizações são scripts curtos na pasta `sync/`, um por origem. Cada um é a lista completa do que a atualização escreve; abra para ver e edite para mudar. Rode com tudo commitado:
+
+| Comando | O que faz |
+|---|---|
+| `node sync/task-manager.ts` | Traz a versão nova do Moljud Control para uma cópia dele: o app, o motor e os documentos. |
+| `node sync/redoma.ts` | Traz só o motor Redoma mais novo (`redoma/` e `deps/`). |
+
+Os dois mostram todos os arquivos que mudam, pedem confirmação e rodam `npm run test` no fim. Com `--commit`, commitam o resultado quando os testes passam. De onde cada um baixa está em `sync/sources.ts`. A pasta `sync/` é sua: nenhuma atualização a sobrescreve. Para proteger um arquivo, acrescente o caminho em `never` no script.
+
 ## Licença
 
 [MIT](LICENSE).

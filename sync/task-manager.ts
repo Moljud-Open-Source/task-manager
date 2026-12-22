@@ -1,0 +1,35 @@
+// node sync/task-manager.ts [--commit]
+//
+// Updates this copy of Moljud Control from Moljud Control's repository. The app, the
+// engine and the docs become the new version's.
+//
+// The lists below are everything this update writes; edit them to change what
+// it touches. This file is yours: no update overwrites it. It refuses to run
+// over uncommitted changes, shows every file that changes and asks before
+// writing. Afterwards it runs npm install and npm run test (the full list is
+// in redoma/sync/finish.ts). With --commit it also commits the result.
+import { update } from "../redoma/sync/update.ts";
+import { TASK_MANAGER } from "./sources.ts";
+
+await update({
+  name: "Moljud Control",
+  source: TASK_MANAGER,
+  version: "package.json",
+  // Become exactly the source's. Anything you changed inside them is overwritten.
+  replace: [
+    "sandbox",
+    "deps",
+    "redoma",
+    "README.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "LICENSE",
+    ".gitignore",
+    "tsconfig.json",
+    "package-lock.json",
+  ],
+  // package.json comes from the source, except these fields, which stay yours.
+  keepFields: { "package.json": ["name", "packageManager", "redoma"] },
+  // Never touched, whatever the lists above say. Add the paths you want to keep.
+  never: [],
+});
