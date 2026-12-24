@@ -8,6 +8,7 @@
 // over uncommitted changes, shows every file that changes and asks before
 // writing. Afterwards it runs npm install and npm run test (the full list is
 // in redoma/sync/finish.ts). With --commit it also commits the result.
+// .github/workflows/sync.yml runs it on GitHub when a web request asks for it.
 import { update } from "../redoma/sync/update.ts";
 import { TASK_MANAGER } from "./sources.ts";
 
@@ -28,6 +29,8 @@ await update({
     "tsconfig.json",
     "package-lock.json",
   ],
+  // Only created when missing: the workflow that runs this update on GitHub.
+  addOnly: [".github/workflows/sync.yml"],
   // package.json comes from the source, except these fields, which stay yours.
   keepFields: { "package.json": ["name", "packageManager", "redoma"] },
   // Never touched, whatever the lists above say. Add the paths you want to keep.

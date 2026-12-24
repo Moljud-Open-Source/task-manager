@@ -57,6 +57,20 @@ As atualizações são scripts curtos na pasta `sync/`, um por origem. Cada um �
 
 Os dois mostram todos os arquivos que mudam, pedem confirmação e rodam `npm run test` no fim. Com `--commit`, commitam o resultado quando os testes passam. De onde cada um baixa está em `sync/sources.ts`. A pasta `sync/` é sua: nenhuma atualização a sobrescreve. Para proteger um arquivo, acrescente o caminho em `never` no script.
 
+### Atualizar pelo GitHub, com uma requisição web
+
+A sua cópia tem um workflow, `.github/workflows/sync.yml`, que roda a mesma atualização no GitHub e commita quando o app passa nos testes, sem ninguém no terminal. Em um fork, abra a aba **Actions** uma vez e habilite os workflows. Depois acione em **Actions** → **Sync** → **Run workflow**, ou de qualquer lugar com uma requisição:
+
+```bash
+curl -X POST https://api.github.com/repos/DONO/REPOSITORIO/dispatches \
+  -H "Authorization: Bearer TOKEN" -H "Accept: application/vnd.github+json" \
+  -d '{"event_type":"sync"}'
+```
+
+`TOKEN` é um [token fine-grained](https://github.com/settings/personal-access-tokens/new) com **Contents: Read and write** só no seu repositório. Para receber um pull request para revisar em vez de um commit, envie `{"event_type":"sync","client_payload":{"pull_request":true}}`. Uma atualização que não passa nos testes não envia nada. A requisição roda `sync/task-manager.ts`; `"script":"redoma"` em `client_payload` roda `sync/redoma.ts`. As opções estão em [redoma/README.md](redoma/README.md#updating-on-github).
+
+Uma cópia criada antes deste workflow o recebe rodando `node sync/task-manager.ts` uma vez no computador, depois de acrescentar `".github/workflows/sync.yml"` em `addOnly` nesse script (a atualização mostra a linha).
+
 ## Licença
 
 [MIT](LICENSE).
