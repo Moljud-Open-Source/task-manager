@@ -4,6 +4,7 @@ import { ChancelaError, chancelaUrl, configProblems, PROPS, resolveSession, type
 import type { Ctx } from "./http.ts";
 import { cookie, escape, ownOrigin, page, redirect } from "./http.ts";
 import { randomToken, safeEqual } from "./ids.ts";
+import { LABEL } from "./label.ts";
 
 // Pages are answered by routes, not served from public/, because only a route can send
 // the security headers. They hold no inline script: scripts and styles are files in
@@ -12,42 +13,36 @@ import { randomToken, safeEqual } from "./ids.ts";
 // There is no sign-in page here. `/` asks Chancela who the browser is and either shows
 // the board or sends the person to sign in there (see docs/signin.md in Chancela).
 
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Nunito:wght@800&display=swap">`;
-
-const LOGO = `<svg class="logo" viewBox="0 0 132 34" role="img" aria-label="Moljud">
-<circle cx="17" cy="17" r="13.5" fill="none" stroke="#FD7247" stroke-width="2.6"/>
-<path d="M10 13.2h13.2M19.6 9.6l3.8 3.6-3.8 3.6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M24 20.8H10.8M14.4 17.2l-3.8 3.6 3.8 3.6" fill="none" stroke="#FD7247" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="38" y="25" fill="currentColor" font-family="Nunito,'Arial Rounded MT Bold',system-ui,sans-serif" font-weight="800" font-size="24" letter-spacing="-.2">moljud</text>
-</svg>`;
-
-function document(title: string, script: string | null, body: string, fonts: boolean): string {
+function document(title: string, script: string | null, body: string): string {
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>${title}</title>
-${fonts ? FONTS : ""}
+<meta name="application-name" content="${escape(LABEL.name)}">
+<title>${escape(title)}</title>
+<link rel="icon" href="${escape(LABEL.favicon)}">
 <link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/label/theme.css">
 ${script ? `<script type="module" src="/assets/${script}"></script>` : ""}
 </head>
 ${body}
 </html>`;
 }
 
+/** The logo, in a version for each theme (the CSS shows the right one), and the product tag. */
+const BRAND = `<div class="brand"><img class="logo logo-light" src="${escape(LABEL.logo)}" alt="${escape(LABEL.name)}"><img class="logo logo-dark" src="${escape(LABEL.logoDark)}" alt="${escape(LABEL.name)}"><span class="prod">${escape(LABEL.product)}</span></div>`;
+
 /** A centered card with the logo and a message: no script, no data from the database. `html` is trusted markup. */
 function notice(title: string, html: string, status = 200, wide = false): Response {
-  return page(document(`${title} · Moljud Control`, null, `<body class="center">
+  return page(document(`${title} · ${LABEL.name}`, null, `<body class="center">
 <main class="sheet${wide ? " guide" : ""}">
-  <div class="brand">${LOGO}<span class="prod">Control</span></div>
+  ${BRAND}
   <h1>${escape(title)}</h1>
   ${html}
 </main>
-</body>`, false), false, status);
+</body>`), status);
 }
 
 /**
@@ -70,7 +65,7 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
   return notice("Configurar o login pelo Chancela", `${why}
 <p class="note">Os usuários deste sistema vêm do Chancela. Quem administra o Chancela faz os passos 1 e 3; quem publica este sistema faz o passo 2.</p>
 <ol class="steps">
-<li><b>No Chancela, em Apps → Criar app</b>, dê o nome “Moljud Control” e copie a credencial <code>chk_…</code>, que aparece uma única vez. Depois, no app:
+<li><b>No Chancela, em Apps → Criar app</b>, dê o nome “${escape(LABEL.name)}” e copie a credencial <code>chk_…</code>, que aparece uma única vez. Depois, no app:
   <ul>
   <li>em Poderes, marque só <b>Listar usuários</b>;</li>
   <li>em Sites deste app, escreva <code>${escape(origin)}</code>;</li>
@@ -88,9 +83,9 @@ function setupGuide(ctx: Ctx, origin: string, refusal: Refusal | null): Response
 <p><a class="btn primary" href="/">Tentar de novo</a></p>`, 503, true);
 }
 
-const BOARD = document("MOLJUD CONTROL", "app.js", `<body>
+const BOARD = document(LABEL.name, "app.js", `<body>
 <header class="top">
-  <div class="brand">${LOGO}<span class="prod">Control</span></div>
+  ${BRAND}
   <div class="top-right">
     <span id="status" class="status" data-s="loading" aria-live="polite"><i class="dot"></i><span id="status-text">Conectando…</span></span>
     <span class="who" id="me"></span>
@@ -149,7 +144,7 @@ const BOARD = document("MOLJUD CONTROL", "app.js", `<body>
 <div id="modals"></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <noscript><p class="muted">Esta página precisa de JavaScript.</p></noscript>
-</body>`, true);
+</body>`);
 
 const STATE_COOKIE = "mc_login";
 const STATE_PARAM = "s";
@@ -199,19 +194,19 @@ export function pageRoutes(server: Server, ctx: Ctx): void {
     }
     if (url.search) return redirect("/");
     if (!session.who.can) {
-      return notice("Sem acesso", `<p class="note">Você entrou como <b>${escape(session.who.email)}</b>, mas esse usuário não tem acesso ao Moljud Control.</p>
+      return notice("Sem acesso", `<p class="note">Você entrou como <b>${escape(session.who.email)}</b>, mas esse usuário não tem acesso ao ${escape(LABEL.name)}.</p>
 <p class="note"><b>Motivo:</b> o seu usuário não é administrador nem root do Chancela e não tem nenhuma permissão deste sistema marcada: <code>${PROPS.read}</code> ou <code>${PROPS.write}</code>.</p>
 <p class="note">Peça a um administrador do Chancela para abrir o seu usuário e, no app deste sistema, marcar <code>${PROPS.read}</code> (ver o quadro) ou <code>${PROPS.write}</code> (ver e alterar tudo).</p>
 <p><a class="btn primary" href="/">Tentar de novo</a> <a class="btn" href="${escape(chancelaUrl(ctx) ?? "/")}/me">Abrir o Chancela</a></p>`, 403);
     }
-    return page(BOARD, true);
+    return page(BOARD);
   });
 
   // After "Sair". Going straight back to `/` would sign the person in again, because the
   // session at Chancela is still open: only Chancela can end it.
   server.route("GET", "/saiu", () => {
     const chancela = chancelaUrl(ctx);
-    return notice("Você saiu", `<p class="note">Você saiu do Moljud Control neste navegador.</p>
+    return notice("Você saiu", `<p class="note">Você saiu do ${escape(LABEL.name)} neste navegador.</p>
 <p class="note">Sua sessão no Chancela continua aberta, e é ela que abre este e os outros sistemas. Em um computador compartilhado, saia também de lá.</p>
 <p><a class="btn primary" href="/">Entrar de novo</a>${chancela ? ` <a class="btn" href="${escape(chancela)}/me">Sair do Chancela</a>` : ""}</p>`);
   });

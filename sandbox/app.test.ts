@@ -2,6 +2,7 @@ import type { Database, Databases, SqlParam } from "../deps/databases.ts";
 import type { App, Tests } from "../deps/testing.ts";
 import { administers, canOf } from "./chancela.ts";
 import { openDb } from "./db.ts";
+import { LABEL } from "./label.ts";
 
 // The users come from Chancela, so every test answers this app's calls to it with a
 // small stand-in: who exists, which tokens open what, and whether listing is allowed.
@@ -163,7 +164,13 @@ export default function ({ test, assert }: Tests) {
 
     const board = await app.fetch("/", { headers: { Cookie: session } });
     assert.equal(board.status, 200);
-    assert((await board.text()).includes("/assets/app.js"));
+    const html = await board.text();
+    assert(html.includes("/assets/app.js"));
+    // The brand is the label folder's, whatever it is: name, logo, tag, icon and theme.
+    for (const part of [`<title>${LABEL.name}</title>`, `src="${LABEL.logo}"`, `src="${LABEL.logoDark}"`, `<span class="prod">${LABEL.product}</span>`, `href="${LABEL.favicon}"`, 'href="/label/theme.css"']) {
+      assert(html.includes(part), part);
+    }
+    for (const path of [LABEL.logo, LABEL.logoDark, LABEL.favicon, "/label/theme.css"]) assert.equal((await app.fetch(path)).status, 200, path);
     assert((board.headers.get("Content-Security-Policy") ?? "").includes("frame-ancestors 'none'"));
     assert.equal((await get(app, "/api/board", session)).me, { id: ANA, admin: true, username: "ana", email: ANA, can: EVERYTHING });
 
@@ -583,7 +590,7 @@ export default function ({ test, assert }: Tests) {
     // Anyone who sees the board can export it; the file is a download.
     const exported = await app.fetch("/api/export", { headers: { Cookie: bia } });
     assert.equal(exported.status, 200);
-    assert((exported.headers.get("Content-Disposition") ?? "").startsWith('attachment; filename="moljud-control-'));
+    assert((exported.headers.get("Content-Disposition") ?? "").startsWith('attachment; filename="tarefas-'));
     const file = (await exported.json()) as Json;
     assert.equal([file.app, file.version, file.columns.length, file.cards.length], ["moljud-control", 1, 4, 2]);
     const contrato = file.cards.find((c: Json) => c.title === "Contrato");

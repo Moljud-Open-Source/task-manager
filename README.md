@@ -30,6 +30,17 @@ O secret `SETUP_ROOT_PASSWORD_SHA256`, de versões anteriores, não é mais usad
 
 O que o administrador do Chancela precisa fazer (cadastrar este sistema como app com o poder **Listar usuários** e marcar as permissões `readAll` e `writeAll` de cada pessoa; o schema o próprio sistema envia ao Chancela) está em [sandbox/LEIAME.md](sandbox/LEIAME.md). Banco de dados e demais ligações são criados sozinhos, e `REDOMA_NAME`, que aparece em `wrangler.jsonc`, é gerada automaticamente.
 
+## A sua marca
+
+O nome, as cores, as fontes, os logos e o ícone ficam todos em `sandbox/public/label/`, e nada disso está no código:
+
+- `label.json`: o nome (título das páginas, avisos, lembrete por e-mail) e o selo curto ao lado do logo;
+- `theme.css`: as cores (claro e escuro) e as fontes. Mude os valores e mantenha os nomes. As fontes podem vir do Google Fonts ou de arquivos na própria pasta;
+- `logo.svg` e `logo-dark.svg`: o logo para fundo claro e para fundo escuro;
+- `favicon.svg`: o ícone da aba do navegador.
+
+A pasta vem com a marca da Moljud, que não é open source: para redistribuir o sistema como produto seu, troque tudo o que há nela (veja [Licença](#licença)). As atualizações nunca sobrescrevem esses arquivos.
+
 ## Comandos
 
 ```bash
@@ -55,7 +66,9 @@ As atualizações são scripts curtos na pasta `sync/`, um por origem. Cada um �
 | `node sync/task-manager.ts` | Traz a versão nova do Moljud Control para uma cópia dele: o app, o motor e os documentos. |
 | `node sync/redoma.ts` | Traz só o motor Redoma mais novo (`redoma/` e `deps/`). |
 
-Os dois mostram todos os arquivos que mudam, pedem confirmação e rodam `npm run test` no fim. Com `--commit`, commitam o resultado quando os testes passam. De onde cada um baixa está em `sync/sources.ts`. A pasta `sync/` é sua: nenhuma atualização a sobrescreve. Para proteger um arquivo, acrescente o caminho em `never` no script.
+Os dois mostram todos os arquivos que mudam, pedem confirmação e rodam `npm run test` no fim. Com `--commit`, commitam o resultado quando os testes passam. A sua marca, em `sandbox/public/label/`, é mantida. De onde cada um baixa está em `sync/sources.ts`. A pasta `sync/` é sua: nenhuma atualização a sobrescreve. Para proteger um arquivo, acrescente o caminho em `never` no script.
+
+**Cópia criada antes da pasta `label/`:** o seu `sync/task-manager.ts` ainda não a protege. Antes de atualizar, acrescente `"sandbox/public/label"` em `addOnly` nesse script (a atualização mostra a linha). Se você trocou o logo ou as cores direto no código, a atualização desfaz essa troca: refaça-a em `sandbox/public/label/`, uma vez só.
 
 ### Atualizar pelo GitHub, com uma requisição web
 
@@ -73,4 +86,6 @@ Uma cópia criada antes deste workflow o recebe rodando `node sync/task-manager.
 
 ## Licença
 
-[MIT](LICENSE).
+O código é open source, sob a [licença MIT](LICENSE).
+
+A marca em `sandbox/public/label/` (nome, selo, cores, logos e ícone) é da Moljud e não está sob a licença MIT: veja [LICENSE-BRAND.md](LICENSE-BRAND.md). Para redistribuir o sistema como produto seu, próprio ou white-label, troque tudo o que há nessa pasta pela sua marca.

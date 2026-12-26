@@ -7,7 +7,7 @@ import { fail } from "./http.ts";
 import { pageRoutes } from "./pages.ts";
 
 /**
- * Moljud Control: the team's task board.
+ * Task Manager: the team's task board.
  *
  * It keeps no users of its own. People sign in at Chancela, the organization's user
  * directory. Its administrators may do everything here; everyone else only what this
@@ -16,6 +16,7 @@ import { pageRoutes } from "./pages.ts";
  *   chancela.ts     the only file that talks to Chancela
  *   auth.ts         who is making a request (cookie or API token)
  *   board.ts        columns, tasks, comments, who can be put in charge
+ *   label.ts        the brand, read from public/label/
  *   pages.ts        HTML with security headers; `/` is also the sign-in
  */
 export default function main({ server, databases, secrets, http }: Deps) {

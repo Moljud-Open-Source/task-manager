@@ -660,7 +660,7 @@ function openCard(id, presetCol) {
       `Prazo: ${due.value ? brDate(due.value) : "sem prazo definido"}`, `Prioridade: ${PRIOS[prio.value]}`, `Situação: ${colName(col.value)}`];
     if (pendingItems.length) lines.push("", "Itens pendentes:", ...pendingItems);
     if (desc.value.trim()) lines.push("", `Detalhes: ${desc.value.trim()}`);
-    lines.push("", "Lembrete criado no MOLJUD CONTROL.");
+    lines.push("", `Lembrete criado no ${document.querySelector("meta[name=application-name]").content}.`);
     return { to: chosenPeople.map((p) => p.email).join(","), subject: `Lembrete: ${title.value.trim() || "Sem título"}`, body: lines.join("\r\n") };
   }
   function renderReminder() {

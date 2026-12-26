@@ -37,7 +37,7 @@ Nada mais é lido: nem nome, nem departamento. O e-mail identifica a pessoa, e a
 
 ### O que é público
 
-Sem login respondem só os arquivos estáticos (`/assets/`), a página de saída (`/saiu`) e a página inicial, que manda para o login do Chancela ou mostra os passos de configuração (os nomes do que falta, nunca os valores). Todo o resto exige identificação.
+Sem login respondem só os arquivos estáticos (`/assets/` e `/label/`), a página de saída (`/saiu`) e a página inicial, que manda para o login do Chancela ou mostra os passos de configuração (os nomes do que falta, nunca os valores). Todo o resto exige identificação.
 
 ### Vindo da versão anterior (`role` e `tasks.*`)
 
@@ -111,4 +111,4 @@ No topo da tela, em qualquer aba, **Exportar** baixa um arquivo com todas as tar
 
 ## Onde está cada coisa
 
-`main.ts` registra as rotas. `chancela.ts` é o único arquivo que fala com o Chancela. `auth.ts` descobre quem faz cada requisição (cookie ou token de API). `board.ts` é o quadro e a cópia de quem pode ser responsável. `pages.ts` serve as páginas, e `/` é também a entrada. `public/assets/` tem os scripts e o estilo.
+`main.ts` registra as rotas. `chancela.ts` é o único arquivo que fala com o Chancela. `auth.ts` descobre quem faz cada requisição (cookie ou token de API). `board.ts` é o quadro e a cópia de quem pode ser responsável. `label.ts` lê a marca (nome, logos, cores) de `public/label/`. `pages.ts` serve as páginas, e `/` é também a entrada. `public/assets/` tem os scripts e o estilo.

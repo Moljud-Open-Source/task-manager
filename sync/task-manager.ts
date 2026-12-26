@@ -1,7 +1,8 @@
 // node sync/task-manager.ts [--commit]
 //
-// Updates this copy of Moljud Control from Moljud Control's repository. The app, the
-// engine and the docs become the new version's.
+// Updates this copy of Moljud Control from Moljud Control's repository. The brand
+// in sandbox/public/label/ is kept; the rest of the app, the engine and the docs
+// become the new version's.
 //
 // The lists below are everything this update writes; edit them to change what
 // it touches. This file is yours: no update overwrites it. It refuses to run
@@ -25,12 +26,13 @@ await update({
     "AGENTS.md",
     "CLAUDE.md",
     "LICENSE",
+    "LICENSE-BRAND.md",
     ".gitignore",
     "tsconfig.json",
     "package-lock.json",
   ],
-  // Only created when missing: the workflow that runs this update on GitHub.
-  addOnly: [".github/workflows/sync.yml"],
+  // Only files that are missing here are created: nothing is overwritten or deleted.
+  addOnly: ["sandbox/public/label", ".github/workflows/sync.yml"],
   // package.json comes from the source, except these fields, which stay yours.
   keepFields: { "package.json": ["name", "packageManager", "redoma"] },
   // Never touched, whatever the lists above say. Add the paths you want to keep.

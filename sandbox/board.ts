@@ -35,6 +35,7 @@ type CardInput = { title?: string; desc?: string; col?: string; pos?: number; pr
 
 const PRIOS: Record<string, string> = { alta: "Alta", media: "Média", baixa: "Baixa" };
 const MAX_OWNERS = 10;
+/** Marks the exported files. It is the file format's name, not the brand: it stays the same in every installation. */
 const EXPORT_APP = "moljud-control";
 const MAX_IMPORT_CARDS = 1000;
 const MAX_IMPORT_CHARS = 5_000_000;
@@ -448,7 +449,7 @@ export function boardRoutes(server: Server, ctx: Ctx): void {
       }),
     };
     const response = json(file);
-    response.headers.set("Content-Disposition", `attachment; filename="moljud-control-${file.exportedAt.slice(0, 10)}.json"`);
+    response.headers.set("Content-Disposition", `attachment; filename="tarefas-${file.exportedAt.slice(0, 10)}.json"`);
     return response;
   }));
 

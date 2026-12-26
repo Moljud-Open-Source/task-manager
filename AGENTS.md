@@ -4,6 +4,13 @@ This project is built with Redoma. Its rules for agents are in `redoma/AGENTS.md
 
 This file is the project's.
 
+## The brand lives in `sandbox/public/label/`
+
+- `label.json`, `theme.css`, `logo.svg`, `logo-dark.svg` and `favicon.svg` are the brand. Code reads them through `sandbox/label.ts`; never write a brand name, color or logo anywhere else in the app.
+- In this repository the folder holds Moljud's brand, which is not under the MIT license (`LICENSE-BRAND.md`): never copy it into code, docs or anything outside that folder.
+- Organizations copy this project and put their brand in that folder. An update only adds files missing there; it never overwrites one.
+- Tests must pass with any brand: read the name from `LABEL` instead of writing it.
+
 ## Project notes
 
 `sandbox/LEIAME.md` is the guide for people; `sandbox/main.ts` starts the app.
